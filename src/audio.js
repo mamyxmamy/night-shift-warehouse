@@ -27,7 +27,7 @@ export class AudioEngine {
   playSonar(proximity = 0) {
     if (!this.ctx) return; const t = this.now(); const freq = proximity > 0.6 ? 2350 : 2600;
     const delay = this.ctx.createDelay(1); delay.delayTime.value = 0.22;
-    const fb = this.ctx.createGain(); fb.gain.value = 0.55;
+    const fb = this.ctx.createGain(); fb.gain.value = 0.68;
     const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800;
     delay.connect(lp); lp.connect(fb); fb.connect(delay); lp.connect(this.master);
     const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.type = 'square'; o.frequency.value = freq;

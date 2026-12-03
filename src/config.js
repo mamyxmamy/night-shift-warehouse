@@ -41,6 +41,7 @@ export const SONAR = {
   speed: 12.0,
   maxRadius: 25.0,
   tailWidth: 4.5,
+  persist: 6.5,
   cooldown: 3.0,
   hearingRange: 45,
   colorWall: 0x00ffcc,
