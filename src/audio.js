@@ -1,5 +1,5 @@
 export class AudioEngine {
-  constructor() { this.ctx = null; this.master = null; this.enabled = false; this.heartbeatTimer = 0; this.noiseBuf = null; this.cartNodes = null; this.freezerNodes = []; this.cartRate = 0; }
+  constructor() { this.ctx = null; this.master = null; this.enabled = false; this.heartbeatTimer = 0; this.noiseBuf = null; this.cartNodes = null; this.freezerNodes = []; this.cartRate = 0; this.chase = null; }
   init() {
     if (this.ctx) { this.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
@@ -45,6 +45,80 @@ export class AudioEngine {
   playAlarm() { if (!this.ctx) return; const t = this.now(); for (let i = 0; i < 4; i++) { this.osc('square', 720, t + i * 0.5, 0.22, 0.12); this.osc('square', 540, t + i * 0.5 + 0.25, 0.22, 0.12); } }
   playCapture() { if (!this.ctx) return; const t = this.now(); this.noise(t, 0.5, 0.6, 1200); [110, 116, 220, 233].forEach(f => this.osc('sawtooth', f, t, 1.0, 0.2)); }
   playClear() { if (!this.ctx) return; const t = this.now(); [523, 659, 784].forEach((f, i) => this.osc('sine', f, t + i * 0.16, 0.4, 0.2)); }
+  // ---- Chase BGM (all synthesised, no assets) ----
+  // Discovery sting: a ~1s dissonant cluster hit + rising sweep, fired once at
+  // the moment the enemy enters CHASE/FRENZY so "spotted" reads instantly.
+  playSting() {
+    if (!this.ctx) return; const t = this.now();
+    [98, 103.83, 196, 207.65].forEach(f => this.osc('sawtooth', f, t, 0.7, 0.13)); // G2/Ab2 minor-2nd cluster
+    this.noise(t, 0.3, 0.22, 3000, 'highpass');
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain(), f = this.ctx.createBiquadFilter();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(880, t + 0.55);
+    f.type = 'lowpass'; f.frequency.value = 2400;
+    g.gain.setValueAtTime(0.1, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
+    o.connect(f); f.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.85);
+  }
+  // Tense loop that runs only while the enemy hunts (CHASE/FRENZY, kept low in
+  // SEARCH). Layers: detuned low drone (A minor) through an intensity-driven
+  // lowpass, a scheduled pulse pattern whose rate/brightness follow intensity,
+  // and a quiet high tremolo shimmer that only emerges at high intensity.
+  // Pulses are scheduled from updateChaseBGM(), which the main loop calls only
+  // in the 'playing' state, so pausing (ctx.suspend) freezes the whole loop.
+  startChaseBGM() {
+    if (!this.ctx || this.chase) return;
+    const ctx = this.ctx, t = this.now();
+    const gain = ctx.createGain(); gain.gain.value = 0; gain.connect(this.master);
+    const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 220; filter.Q.value = 0.7; filter.connect(gain);
+    const droneGain = ctx.createGain(); droneGain.gain.value = 0.55; droneGain.connect(filter);
+    const oscs = [];
+    const mkDrone = (type, freq, g) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = freq; const og = ctx.createGain(); og.gain.value = g; o.connect(og); og.connect(droneGain); o.start(); oscs.push(o); };
+    mkDrone('sine', 55, 0.9);         // A1 root
+    mkDrone('sine', 55.4, 0.55);      // detuned root -> slow beating
+    mkDrone('triangle', 82.41, 0.4);  // E2 fifth
+    mkDrone('sine', 110, 0.16);       // A2 body
+    const tremLevel = ctx.createGain(); tremLevel.gain.value = 0; tremLevel.connect(this.master);
+    const tremDepth = ctx.createGain(); tremDepth.gain.value = 0.5; tremDepth.connect(tremLevel);
+    [1174.66, 1244.51].forEach(fr => { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = fr; const og = ctx.createGain(); og.gain.value = 0.5; o.connect(og); og.connect(tremDepth); o.start(); oscs.push(o); });
+    const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 5.6;
+    const lfoGain = ctx.createGain(); lfoGain.gain.value = 0.5; lfo.connect(lfoGain); lfoGain.connect(tremDepth.gain); lfo.start(); oscs.push(lfo);
+    this.chase = { gain, filter, tremLevel, oscs, intensity: 0, nextPulse: t + 0.1, pulseCount: 0 };
+  }
+  updateChaseBGM(dt, intensity) {
+    if (!this.ctx || !this.chase || this.ctx.state !== 'running') return;
+    const c = this.chase, t = this.now();
+    const target = Math.max(0, Math.min(1, intensity));
+    c.intensity += (target - c.intensity) * Math.min(1, dt * 2.5 + 0.02);
+    const i = c.intensity;
+    c.gain.gain.setTargetAtTime(0.05 + i * 0.17, t, 0.25);
+    c.filter.frequency.setTargetAtTime(220 + i * 1150, t, 0.25);
+    c.tremLevel.gain.setTargetAtTime(i * i * 0.05, t, 0.3);
+    const interval = 0.52 - i * 0.26; // pulse quickens 0.52s -> 0.26s with intensity
+    if (c.nextPulse < t) c.nextPulse = t + 0.05;
+    while (c.nextPulse < t + 0.18) { this._chasePulse(c, c.nextPulse, i, c.pulseCount); c.nextPulse += interval; c.pulseCount++; }
+  }
+  _chasePulse(c, t, intensity, count) {
+    const notes = [110, 130.81, 110, 155.56]; // A2 / C3 / A2 / Eb3 (minor)
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.value = notes[count % notes.length];
+    const peak = 0.05 + intensity * 0.16;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
+    o.connect(g); g.connect(c.filter); o.start(t); o.stop(t + 0.24);
+    if (count % 4 === 0) { // low thump on the bar head
+      const b = this.ctx.createOscillator(), bg = this.ctx.createGain();
+      b.type = 'sine'; b.frequency.value = 55;
+      bg.gain.setValueAtTime(0.0001, t); bg.gain.exponentialRampToValueAtTime(0.16 + intensity * 0.14, t + 0.015); bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      b.connect(bg); bg.connect(c.filter); b.start(t); b.stop(t + 0.35);
+    }
+  }
+  stopChaseBGM(fade = 2) {
+    if (!this.ctx || !this.chase) return;
+    const c = this.chase; this.chase = null;
+    const t = this.now(), f = Math.max(0.05, fade);
+    c.gain.gain.cancelScheduledValues(t); c.gain.gain.setValueAtTime(c.gain.gain.value, t); c.gain.gain.linearRampToValueAtTime(0.0001, t + f);
+    c.tremLevel.gain.cancelScheduledValues(t); c.tremLevel.gain.setValueAtTime(c.tremLevel.gain.value, t); c.tremLevel.gain.linearRampToValueAtTime(0.0001, t + f);
+    setTimeout(() => { for (const o of c.oscs) { try { o.stop(); } catch (e) {} } try { c.gain.disconnect(); c.tremLevel.disconnect(); } catch (e) {} }, (f + 0.3) * 1000);
+  }
+  chaseBGMActive() { return !!this.chase; }
   cutAll() { if (this.master && this.ctx) { this.master.gain.cancelScheduledValues(this.now()); this.master.gain.setValueAtTime(0.0001, this.now()); if (this._cutRestoreTimer) clearTimeout(this._cutRestoreTimer); this._cutRestoreTimer = setTimeout(() => { if (this.master) this.master.gain.value = 0.8; }, 600); } }
   // positional helpers using PannerNode
   makePanner(pos, ref = 6, max = 45) {

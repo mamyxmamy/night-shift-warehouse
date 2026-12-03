@@ -65,6 +65,9 @@ let powerCount = 0, elapsed = 0, sonarCount = 0, holdTime = 0, currentBreaker = 
 let captureTimer = 0, flashTimer = 0, emergencyTimer = 0, startedAt = 0;
 let captureAudioCut = false;
 let f2Prev = false, rPrev = false;
+// Previous enemy state, compared each frame to drive the chase BGM
+// (sting on entering CHASE/FRENZY, fade-out when the hunt ends).
+let prevEnemyState = 'INACTIVE';
 // Touch only: true while the game is paused *because* the device is in portrait.
 // Distinguishes the orientation auto-pause from a manual pause so that only the
 // auto-pause is auto-resumed when the device returns to landscape.
@@ -124,7 +127,7 @@ function resetGame() {
   if (input.resetTouchState) input.resetTouchState();
   for (const br of map.breakers) { br.activated = false; br.ledMat.color.setHex(0xff2222); br.lines.material = sonar.makeMaterial(SONAR.colorBreakerOff); if (br.lever) br.lever.rotation.x = 0.6; }
   // Note: breaker positions stay as initially selected for this page load; full reload re-randomises.
-  enemy.despawn(); sonar.reset(); player.reset(map.startPosition);
+  enemy.despawn(); audio.stopChaseBGM(0.1); prevEnemyState = 'INACTIVE'; sonar.reset(); player.reset(map.startPosition);
   ui.hideCapture(); emergencyLight.intensity = 0;
 }
 function startGame() {
@@ -172,14 +175,14 @@ function resumeGame() {
 function fmtTime() { const m = Math.floor(elapsed / 60), s = Math.floor(elapsed % 60); return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`; }
 function startCapture() {
   if (debug.invincible) return;
-  state = 'capturing'; captureTimer = 0; captureAudioCut = false; audio.playCapture(); ui.showCapture();
+  state = 'capturing'; captureTimer = 0; captureAudioCut = false; audio.stopChaseBGM(0.15); audio.playCapture(); ui.showCapture();
   document.exitPointerLock && document.exitPointerLock();
 }
 function finishCapture() {
   audio.cutAll(); ui.showResult({ time: fmtTime(), power: powerCount, sonarCount }, false); state = 'dead'; ui.setCapturePhase(0);
 }
 function clearGame() {
-  state = 'clear'; audio.playClear(); document.exitPointerLock && document.exitPointerLock();
+  state = 'clear'; audio.stopChaseBGM(0.5); audio.playClear(); document.exitPointerLock && document.exitPointerLock();
   ui.showResult({ time: fmtTime(), power: powerCount, sonarCount }, true);
 }
 
@@ -307,6 +310,20 @@ function loop() {
   if (enemy.active) {
     enemy.update(dt, player.position, powerCount);
     audio.updateCart(enemy.position, enemy.state, dt);
+    // Chase BGM: entering CHASE/FRENZY from any non-hunting state fires the
+    // discovery sting and starts the loop; SEARCH keeps it low; returning to
+    // PATROL (lost the player) fades it out over 2s. Intensity follows the
+    // state plus the distance-based threat level, and FRENZY floors it high.
+    const es = enemy.state;
+    if (es !== prevEnemyState) {
+      const wasHot = prevEnemyState === 'CHASE' || prevEnemyState === 'FRENZY';
+      const isHot = es === 'CHASE' || es === 'FRENZY';
+      if (isHot && !wasHot) { audio.playSting(); audio.startChaseBGM(); }
+      else if (!isHot && es !== 'SEARCH' && es !== 'ALERT') audio.stopChaseBGM(2);
+      prevEnemyState = es;
+    }
+    if (es === 'CHASE' || es === 'FRENZY') audio.updateChaseBGM(dt, es === 'FRENZY' ? Math.max(0.85, threatLevel()) : 0.45 + threatLevel() * 0.5);
+    else if (es === 'SEARCH') audio.updateChaseBGM(dt, 0.22);
     if (!player.isHiding && !debug.invincible && enemy.distanceTo(player.position) < 2.2) { startCapture(); }
   }
   // phase 3 emergency light flashing 2s period
