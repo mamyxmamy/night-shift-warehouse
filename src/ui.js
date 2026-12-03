@@ -9,6 +9,7 @@ export class UIManager {
     this.resultTitle = this.el('result-title'); this.resultStats = this.el('result-stats');
     this.captureOverlay = this.el('capture-overlay'); this.noiseCanvas = this.el('noise-canvas');
     this.touchUI = this.el('touch-ui'); this.btnSonar = this.el('btn-sonar');
+    this.intro = this.el('intro-screen'); this.introText = this.el('intro-text');
     this.touchEnabled = false;
     this.startNoise();
   }
@@ -25,6 +26,23 @@ export class UIManager {
   }
   show(screen) { [this.title, this.pause, this.result, this.clearScreen].forEach(s => { if (s) s.style.display = 'none'; }); if (screen) screen.style.display = 'flex'; if (this.hud) this.hud.style.display = screen ? 'none' : 'block'; this.hideTouchUI(); }
   showHUD() { [this.title, this.pause, this.result, this.clearScreen].forEach(s => { if (s) s.style.display = 'none'; }); if (this.hud) this.hud.style.display = 'block'; this.showTouchUI(); }
+  showIntro(text) {
+    [this.title, this.pause, this.result, this.clearScreen].forEach(s => { if (s) s.style.display = 'none'; });
+    if (this.hud) this.hud.style.display = 'none';
+    this.hideTouchUI();
+    if (this.introText) { this.introText.classList.remove('fade'); this.introText.textContent = text; }
+    if (this.intro) this.intro.style.display = 'flex';
+  }
+  setIntroText(text, done) {
+    if (!this.introText) { if (done) done(); return; }
+    this.introText.classList.add('fade');
+    setTimeout(() => {
+      this.introText.textContent = text;
+      this.introText.classList.remove('fade');
+      setTimeout(() => { if (done) done(); }, 320);
+    }, 320);
+  }
+  hideIntro() { if (this.intro) this.intro.style.display = 'none'; }
   setThreat(v) { document.documentElement.style.setProperty('--threat', v.toFixed(3)); }
   setHiding(h) { document.body.classList.toggle('hiding', !!h); }
   updateHUD({ elapsed, power, stamina, threat, exitOpen }) {

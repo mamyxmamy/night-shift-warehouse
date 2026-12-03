@@ -29,6 +29,13 @@ button:hover{background:#fff}
 #capture-overlay{position:fixed;inset:0;z-index:25;display:flex;align-items:center;justify-content:center;pointer-events:none}
 #signal-lost{display:none;font-size:clamp(30px,6vw,64px);color:#f33;letter-spacing:.25em;font-weight:700;text-shadow:0 0 20px #f00}
 .retry{opacity:.7}
+/* ---- Intro scene (text pages before the game starts; rotate overlay z-200 stays above this z-100) ---- */
+#intro-screen{position:fixed;inset:0;z-index:100;background:#000;flex-direction:column;align-items:center;justify-content:center;padding:32px;cursor:pointer}
+#intro-text{max-width:680px;font-size:clamp(16px,2.6vw,22px);line-height:2;color:#fff;letter-spacing:.05em;transition:opacity .3s ease}
+#intro-text.fade{opacity:0}
+#intro-skip{position:absolute;top:calc(18px + env(safe-area-inset-top));right:18px;background:transparent;color:#d8fff4;border:1px solid rgba(216,255,244,.4);padding:8px 20px;font-size:13px;letter-spacing:.15em}
+#intro-skip:hover{background:rgba(216,255,244,.15);color:#fff}
+.intro-hint{position:absolute;bottom:calc(26px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:12px;opacity:.45;letter-spacing:.1em;color:#d8fff4}
 /* ---- Touch (smartphone) UI ---- */
 html,body{touch-action:none;overscroll-behavior:none}
 /* ---- Rotate overlay (touch devices, portrait only; shown via body.portrait-blocked) ---- */

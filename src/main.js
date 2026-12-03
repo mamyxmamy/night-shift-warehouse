@@ -48,7 +48,19 @@ if (input.touchMode) {
   if (interactLabel) interactLabel.textContent = '[ACT] 長押しで起動';
 }
 
-let state = 'title'; // title, playing, paused, capturing, dead, clear
+// Intro scene pages, shown once between the title screen and the first game
+// start (retries / PLAY AGAIN skip it and start immediately, as before).
+const INTRO_PAGES = [
+  '会員制倉庫型スーパー――深夜0時。今夜の夜勤は、俺ひとりだけ。',
+  'インフルエンザの大流行で、スタッフは全員欠勤。店長からも『今日は休んでいい』と連絡が来ていた。',
+  '――なのに、俺は出勤してしまった。シフトに穴を開けたくなかった、ただそれだけの理由で。',
+  '今夜の作業は、ひと区画分の検品だけ。バーコードスキャナーで在庫を読み取り、朝までに終わらせる。それだけのはずだった。',
+  '――作業を始めて10分後、店内の電気が、落ちた。',
+];
+let introPage = 0;
+let introFading = false;
+
+let state = 'title'; // title, intro, playing, paused, capturing, dead, clear
 let powerCount = 0, elapsed = 0, sonarCount = 0, holdTime = 0, currentBreaker = null;
 let captureTimer = 0, flashTimer = 0, emergencyTimer = 0, startedAt = 0;
 let captureAudioCut = false;
@@ -126,6 +138,29 @@ function startGame() {
   // Touch devices start without Pointer Lock; PC (fine pointer) locks as before.
   if (input.shouldUsePointerLock()) input.requestLock();
 }
+// Title -> intro. AudioContext init/resume stays inside the START SHIFT
+// click/tap event (guardrail); Pointer Lock is NOT requested here — on PC it
+// is requested inside the click that ends the intro (last-page advance or
+// SKIP), which is still a user-gesture event. Touch devices never lock.
+function beginFromTitle() {
+  audio.init(); audio.resume();
+  state = 'intro'; introPage = 0; introFading = false;
+  ui.showIntro(INTRO_PAGES[0]);
+}
+function finishIntro() {
+  if (state !== 'intro') return;
+  ui.hideIntro();
+  // Flush any sonar queued by the Space presses used to advance the pages.
+  input.clear();
+  // startGame() requests Pointer Lock (PC) from within this click/key event.
+  startGame();
+}
+function advanceIntro() {
+  if (state !== 'intro' || introFading) return;
+  if (introPage >= INTRO_PAGES.length - 1) { finishIntro(); return; }
+  introPage++; introFading = true;
+  ui.setIntroText(INTRO_PAGES[introPage], () => { introFading = false; });
+}
 function pauseGame() {
   if (state !== 'playing') return;
   state = 'paused'; audio.suspend(); ui.show(document.getElementById('pause-screen'));
@@ -162,13 +197,17 @@ input.onLockFailure = () => {
   if (state === 'playing' && !input.locked) { state = 'paused'; audio.suspend(); ui.show(document.getElementById('pause-screen')); }
 };
 
-document.getElementById('start-btn').addEventListener('click', startGame);
+document.getElementById('start-btn').addEventListener('click', beginFromTitle);
+document.getElementById('intro-screen').addEventListener('click', advanceIntro);
+document.getElementById('intro-skip').addEventListener('click', (e) => { e.stopPropagation(); finishIntro(); });
 document.getElementById('resume-btn').addEventListener('click', resumeGame);
 document.getElementById('restart-btn-pause').addEventListener('click', () => { audio.init(); audio.resume(); resetGame(); state = 'playing'; ui.showHUD(); if (input.shouldUsePointerLock()) input.requestLock(); });
 document.getElementById('retry-btn').addEventListener('click', startGame);
 document.getElementById('again-btn').addEventListener('click', startGame);
 window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 window.addEventListener('keydown', (e) => {
+  // Intro advance: Space / Enter turn the page (and finish on the last page).
+  if (state === 'intro' && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); if (!e.repeat) advanceIntro(); return; }
   if (e.code === 'F2') { e.preventDefault(); if (!f2Prev) debug.toggle(scene); f2Prev = true; }
   // R = instant retry: reset/restart immediately via startGame(). If Pointer Lock
   // acquisition fails from this non-click path, input.onLockFailure falls back to
