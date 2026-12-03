@@ -53,6 +53,10 @@ let powerCount = 0, elapsed = 0, sonarCount = 0, holdTime = 0, currentBreaker = 
 let captureTimer = 0, flashTimer = 0, emergencyTimer = 0, startedAt = 0;
 let captureAudioCut = false;
 let f2Prev = false, rPrev = false;
+// Touch only: true while the game is paused *because* the device is in portrait.
+// Distinguishes the orientation auto-pause from a manual pause so that only the
+// auto-pause is auto-resumed when the device returns to landscape.
+let portraitPaused = false;
 
 player.onFootstep = (running) => {
   audio.playFootstep(running);
@@ -114,6 +118,7 @@ function resetGame() {
 function startGame() {
   audio.init(); audio.resume();
   resetGame();
+  portraitPaused = false;
   state = 'playing'; startedAt = performance.now();
   ui.showHUD();
   audio.playShutter(); setTimeout(() => audio.playPowerDown(), 350);
@@ -124,6 +129,10 @@ function startGame() {
 function pauseGame() {
   if (state !== 'playing') return;
   state = 'paused'; audio.suspend(); ui.show(document.getElementById('pause-screen'));
+}
+function resumeGame() {
+  audio.init(); audio.resume(); state = 'playing'; ui.showHUD();
+  if (input.shouldUsePointerLock()) input.requestLock();
 }
 function fmtTime() { const m = Math.floor(elapsed / 60), s = Math.floor(elapsed % 60); return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`; }
 function startCapture() {
@@ -154,7 +163,7 @@ input.onLockFailure = () => {
 };
 
 document.getElementById('start-btn').addEventListener('click', startGame);
-document.getElementById('resume-btn').addEventListener('click', () => { audio.init(); audio.resume(); state = 'playing'; ui.showHUD(); if (input.shouldUsePointerLock()) input.requestLock(); });
+document.getElementById('resume-btn').addEventListener('click', resumeGame);
 document.getElementById('restart-btn-pause').addEventListener('click', () => { audio.init(); audio.resume(); resetGame(); state = 'playing'; ui.showHUD(); if (input.shouldUsePointerLock()) input.requestLock(); });
 document.getElementById('retry-btn').addEventListener('click', startGame);
 document.getElementById('again-btn').addEventListener('click', startGame);
@@ -167,6 +176,34 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyR' && (state === 'dead' || state === 'clear')) { startGame(); }
 });
 window.addEventListener('keyup', (e) => { if (e.code === 'F2') f2Prev = false; });
+
+// ---- Landscape-only on touch devices ----
+// Portrait on a touch device shows a full-screen rotate notice (topmost layer,
+// so it also blocks START on the title screen) and auto-pauses mid-game.
+// Returning to landscape hides the notice and resumes *only* if the pause was
+// caused by the orientation (portraitPaused flag); a manual pause stays paused.
+// This whole block is gated on input.touchMode: non-touch (PC) never enters it,
+// so desktop behaviour is unchanged regardless of window shape.
+if (input.touchMode) {
+  const portraitQuery = window.matchMedia ? window.matchMedia('(orientation: portrait)') : null;
+  const updateOrientation = () => {
+    const portrait = portraitQuery ? portraitQuery.matches : (window.innerHeight > window.innerWidth);
+    if (portrait) {
+      document.body.classList.add('portrait-blocked');
+      if (state === 'playing') { portraitPaused = true; pauseGame(); }
+    } else {
+      document.body.classList.remove('portrait-blocked');
+      if (portraitPaused) {
+        portraitPaused = false;
+        if (state === 'paused') resumeGame();
+      }
+    }
+  };
+  window.addEventListener('resize', updateOrientation);
+  window.addEventListener('orientationchange', updateOrientation);
+  if (portraitQuery && typeof portraitQuery.addEventListener === 'function') portraitQuery.addEventListener('change', updateOrientation);
+  updateOrientation(); // evaluate the orientation at startup as well
+}
 
 const clock = new THREE.Clock();
 function loop() {
