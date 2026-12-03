@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>NIGHT SHIFT: WAREHOUSE</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="game-container"></div>
+<canvas id="minimap" width="300" height="220" style="display:none"></canvas>
+<div id="vignette"></div><div id="scanlines"></div>
+<canvas id="noise-canvas" style="display:none"></canvas>
+<div id="hud" style="display:none">
+  <div class="hud-tl"><span class="rec">● REC</span><span>CAM-04 [WAREHOUSE]</span><span id="hud-timer">00:00</span></div>
+  <div class="hud-tr"><span id="hud-power">POWER: 0 / 3</span><span id="hud-threat"></span></div>
+  <div id="center-dot"></div>
+  <div id="interact-prompt" style="display:none"><div id="interact-ring"></div><span id="interact-label">[E] 長押しで起動</span></div>
+  <div id="stamina-wrap"><div id="stamina-fill"></div></div>
+  <div class="hud-bl" id="hud-help">WASD 移動 / Shift 走る / C しゃがむ / Click・Space ソナー</div>
+</div>
+<div id="touch-ui" style="display:none">
+  <div id="touch-layer"></div>
+  <div id="stick-base" style="display:none"><div id="stick-knob"></div></div>
+  <button id="btn-pause" type="button" aria-label="ポーズ">| |</button>
+  <div id="touch-buttons">
+    <button id="btn-crouch" class="tbtn" type="button">CROUCH</button>
+    <button id="btn-act" class="tbtn" type="button">ACT</button>
+    <button id="btn-sonar" class="tbtn" type="button">SONAR</button>
+  </div>
+</div>
+<div id="capture-overlay" style="display:none"><div id="signal-lost">SIGNAL LOST</div></div>
+<div id="title-screen" class="screen">
+  <h1>NIGHT SHIFT<span>: WAREHOUSE</span></h1>
+  <p class="sub">停電した深夜倉庫。スキャナーのソナーで輪郭を掴み、予備ブレーカー3基を起動して南の搬出口から脱出せよ。<br>ただし音は、&ldquo;カートを押す客&rdquo;にも届く。</p>
+  <button id="start-btn">START SHIFT</button>
+  <p class="controls" id="title-controls">WASD 移動 / マウス 視点 / Shift 走る / C しゃがむ / 左クリック・Space ソナー / E 長押し ブレーカー / F2 デバッグ / ESC ポーズ</p>
+  <p id="rotate-hint">※ 横持ち推奨（縦持ちでも遊べます）</p>
+</div>
+<div id="pause-screen" class="screen" style="display:none">
+  <h2>PAUSED</h2><p>シフト中断中</p><button id="resume-btn">RESUME</button><button id="restart-btn-pause">RESTART</button>
+</div>
+<div id="result-screen" class="screen" style="display:none">
+  <h2 id="result-title">SIGNAL LOST</h2><p id="result-stats"></p><p class="retry">[ R ] リトライ</p><button id="retry-btn">RETRY</button>
+</div>
+<div id="clear-screen" class="screen" style="display:none">
+  <h2 class="clear-title">SHIFT COMPLETE</h2><p>搬出口から脱出した。</p><p id="clear-stats"></p><p class="retry">[ R ] もう一度</p><button id="again-btn">PLAY AGAIN</button>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
