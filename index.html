@@ -20,7 +20,7 @@
 </head>
 <body>
 <div id="game-container"></div>
-<canvas id="minimap" width="300" height="220" style="display:none"></canvas>
+<canvas id="minimap" width="340" height="270" style="display:none"></canvas>
 <div id="vignette"></div><div id="scanlines"></div>
 <canvas id="noise-canvas" style="display:none"></canvas>
 <canvas id="jumpscare-canvas" style="display:none" aria-hidden="true"></canvas>
@@ -29,6 +29,7 @@
   <div class="hud-tr"><span id="hud-power">POWER: 0 / 3</span><span id="hud-threat"></span></div>
   <div id="center-dot"></div>
   <div id="interact-prompt" style="display:none"><div id="interact-ring"></div><span id="interact-label">[E] 長押しで起動</span></div>
+  <div id="hide-prompt" style="display:none">[C] しゃがんで隠れる</div>
   <div id="pa-toast" aria-live="polite"></div>
   <div id="stamina-wrap"><div id="stamina-fill"></div></div>
   <div class="hud-bl" id="hud-help">WASD 移動 / Shift 走る / C しゃがむ / Click・Space ソナー</div>
@@ -52,15 +53,15 @@
     <div class="cctv-meta-tl"><span class="rec">● REC</span><span>CAM-04 // AISLE B</span><span id="title-clock">00:10:04</span></div>
     <div class="cctv-meta-tr"><span class="warn-blink">POWER: LOST</span><span>AUDIO: ON</span></div>
   </div>
+  <button id="fs-btn-title" class="fs-corner-btn" type="button" aria-label="フルスクリーン切替">[ ⛶ ]</button>
   <div class="title-content">
     <p class="title-kicker">INCIDENT LOG #04 // UNATTENDED NIGHT SHIFT</p>
-    <h1 class="glitch-title" data-text="NIGHT SHIFT: WAREHOUSE">NIGHT SHIFT<span>: WAREHOUSE</span></h1>
-    <p class="sub">停電した深夜倉庫。スキャナーのソナーで輪郭を掴み、予備ブレーカー3基を起動して南の搬出口から脱出せよ。<br><span class="sub-warn">ただし音は、&ldquo;カートを押す客&rdquo;にも届く。</span></p>
-    <div class="title-actions">
-      <button id="start-btn" type="button">START SHIFT</button>
-      <button id="fs-btn-title" class="fs-btn" type="button">FULLSCREEN</button>
-    </div>
-    <p class="controls" id="title-controls">WASD 移動 / マウス 視点 / Shift 走る / C しゃがむ / 左クリック・Space ソナー / E 長押し ブレーカー / F2 デバッグ / ESC ポーズ</p>
+    <h1 class="glitch-title two-line" data-text="NIGHT SHIFT">
+      <span class="title-main">NIGHT SHIFT</span>
+      <span class="title-sub">WAREHOUSE</span>
+    </h1>
+    <p class="title-tagline">音を、立てるな。</p>
+    <button id="start-btn" type="button">START SHIFT</button>
   </div>
 </div>
 <div id="intro-screen" style="display:none">

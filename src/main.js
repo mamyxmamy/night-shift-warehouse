@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { FOG_COLOR, FOG_DENSITY, PHASES, SONAR, BREAKER, gridToWorld, worldToGrid, cellAt } from './config.js';
+import { FOG_COLOR, FOG_DENSITY, PHASES, SONAR, BREAKER, PLAYER, MAP_ROWS, MAP_COLS, gridToWorld, worldToGrid, cellAt } from './config.js';
 import { SonarSystem } from './sonar.js';
 import { WarehouseMap } from './map.js';
 import { InputManager } from './input.js';
 import { Player } from './player.js';
-import { CartEnemy } from './enemy.js';
+import { CartEnemy, CrawlerEnemy, GiantEnemy } from './enemy.js';
 import { AudioEngine } from './audio.js';
 import { UIManager } from './ui.js';
 import { DebugSystem } from './debug.js';
@@ -38,6 +38,9 @@ const emergencyLight = new THREE.PointLight(0xff2222, 0, 30); emergencyLight.pos
 const flashLight = new THREE.PointLight(0xffffff, 0, 40); flashLight.position.set(0, 7.5, 0); scene.add(flashLight);
 
 const enemy = new CartEnemy(scene, sonar);
+const crawler = new CrawlerEnemy(scene, sonar);
+const giant = new GiantEnemy(scene, sonar);
+let captureTarget = enemy;
 const audio = new AudioEngine();
 const ui = new UIManager();
 const input = new InputManager(renderer.domElement);
@@ -54,6 +57,8 @@ if (input.touchMode) {
   if (titleControls) titleControls.textContent = '左スティック 移動 / 右側ドラッグ 視点 / SONAR ソナー / ACT 長押し ブレーカー / CROUCH しゃがみ / | | ポーズ';
   const interactLabel = document.getElementById('interact-label');
   if (interactLabel) interactLabel.textContent = '[ACT] 長押しで起動';
+  const hidePrompt = document.getElementById('hide-prompt');
+  if (hidePrompt) hidePrompt.textContent = '[CROUCH] しゃがんで隠れる';
 }
 
 // Intro scene pages, shown once between the title screen and the first game
@@ -120,23 +125,45 @@ player.onFootstep = (running) => {
   if (running && enemy.active && enemy.distanceTo(player.position) <= 14) enemy.hearNoise(player.position, powerCount, true);
 };
 player.onExhausted = () => audio.playBreath();
+player.onWallBump = (type, running, hitPos) => {
+  audio.playWallBump(type, running);
+  sonar.triggerTouch(hitPos);
+  if (input.touchMode && navigator.vibrate) { try { navigator.vibrate(running ? 60 : 22); } catch (e) {} }
+  if (running && enemy.active && enemy.distanceTo(player.position) <= PLAYER.crashNoiseRadius) {
+    enemy.hearNoise(player.position, powerCount, true);
+  }
+};
 
 function threatLevel() {
-  if (!enemy.active) return 0;
-  const d = enemy.distanceTo(player.position);
-  return THREE.MathUtils.clamp((16 - d) / (16 - 3.5), 0, 1);
+  let minD = Infinity;
+  if (enemy.active) minD = Math.min(minD, enemy.distanceTo(player.position));
+  if (crawler.active) minD = Math.min(minD, crawler.distanceTo(player.position));
+  if (giant.active) minD = Math.min(minD, giant.distanceTo(player.position));
+  if (!isFinite(minD)) return 0;
+  return THREE.MathUtils.clamp((18 - minD) / (18 - 3.5), 0, 1);
 }
-function findSpawnCell() {
+function findSpawnCell(minDist = 22) {
   const candidates = [];
-  for (let r = 0; r < 11; r++) for (let c = 0; c < 15; c++) {
+  for (let r = 0; r < MAP_ROWS; r++) for (let c = 0; c < MAP_COLS; c++) {
     if (cellAt(c, r) !== '.') continue;
     const w = gridToWorld(c, r); const dist = Math.hypot(w.x - player.position.x, w.z - player.position.z);
-    if (dist >= 20) candidates.push(w);
+    if (dist >= minDist) candidates.push(w);
   }
   candidates.sort((a, b) => (Math.hypot(b.x - player.position.x, b.z - player.position.z) - Math.hypot(a.x - player.position.x, a.z - player.position.z)));
   const pool = candidates.slice(0, Math.max(1, Math.floor(candidates.length / 2)));
   const pickW = pool[Math.floor(Math.random() * pool.length)] || { x: 0, z: -20 };
   return new THREE.Vector3(pickW.x, 0, pickW.z);
+}
+function findEscapeSpawnCell() {
+  // Spawn Giant along the south/central corridor between player and exit (rows 7..12)
+  const candidates = [];
+  for (let r = 7; r <= 12; r++) for (let c = 2; c < MAP_COLS - 2; c++) {
+    if (cellAt(c, r) !== '.') continue;
+    const w = gridToWorld(c, r); const dist = Math.hypot(w.x - player.position.x, w.z - player.position.z);
+    if (dist >= 16) candidates.push(w);
+  }
+  const pickW = candidates[Math.floor(Math.random() * candidates.length)];
+  return pickW ? new THREE.Vector3(pickW.x, 0, pickW.z) : findSpawnCell(18);
 }
 function activateBreaker(br) {
   map.setBreakerActivated(br); powerCount++;
@@ -147,10 +174,13 @@ function activateBreaker(br) {
     audio.startCart();
   } else if (powerCount === 2) {
     flashTimer = 0.24; flashLight.intensity = 70; audio.playFlash(); audio.playMiniScare(); ui.triggerMiniScare(240);
+    crawler.spawn(findSpawnCell(20));
+    ui.showPAToast('……目を離すな……', 2800);
   } else if (powerCount === 3) {
     audio.playAlarm(); audio.playShutter(); map.openExit();
     ui.showPAToast('搬出口シャッター開放――南へ逃げろ', 3800);
     enemy.enterFrenzy(player.position);
+    giant.spawn(findEscapeSpawnCell());
   }
 }
 function nearestInteractBreaker() {
@@ -172,9 +202,9 @@ function resetGame() {
   enemyPulseTimer = 0; hidingCloseCall = false;
   map.resetWatchers(); map.resetExit();
   if (input.resetTouchState) input.resetTouchState();
-  for (const br of map.breakers) { br.activated = false; br.ledMat.color.setHex(0xff2222); br.lines.material = sonar.makeMaterial(SONAR.colorBreakerOff); if (br.lever) br.lever.rotation.x = 0.6; }
+  for (const br of map.breakers) { br.activated = false; br.ledMat.color.setHex(0xff2222); br.lines.material = sonar.makeMaterial(SONAR.colorBreakerOff); if (br.lever) br.lever.rotation.x = 0.6; if (br.light) { br.light.color.setHex(0xff2222); br.light.intensity = 2.2; } if (br.pingSprite) { br.pingSprite.material.opacity = 0; br.pingTimer = 0; } }
   // Note: breaker positions stay as initially selected for this page load; full reload re-randomises.
-  enemy.despawn(); audio.stopIntroBGM(0.1); audio.stopChaseBGM(0.1); prevEnemyState = 'INACTIVE'; sonar.reset(); player.reset(map.startPosition);
+  enemy.despawn(); crawler.despawn(); giant.despawn(); captureTarget = enemy; audio.stopIntroBGM(0.1); audio.stopChaseBGM(0.1); prevEnemyState = 'INACTIVE'; sonar.reset(); player.reset(map.startPosition);
   ui.hideCapture(); emergencyLight.intensity = 0;
 }
 function startGame() {
@@ -228,7 +258,7 @@ function syncFullscreenButtons() {
     if (!b) return;
     if (!supported) { b.style.display = 'none'; return; }
     b.classList.toggle('is-fs', active);
-    b.textContent = active ? 'EXIT FULLSCREEN' : 'FULLSCREEN';
+    b.textContent = id === 'fs-btn-title' ? (active ? '[ ✕ ]' : '[ ⛶ ]') : (active ? 'EXIT FULLSCREEN' : 'FULLSCREEN');
   });
 }
 document.addEventListener('fullscreenchange', syncFullscreenButtons);
@@ -271,8 +301,9 @@ function resumeGame() {
   if (input.shouldUsePointerLock()) input.requestLock();
 }
 function fmtTime() { const m = Math.floor(elapsed / 60), s = Math.floor(elapsed % 60); return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`; }
-function startCapture() {
+function startCapture(target = enemy) {
   if (debug.invincible) return;
+  captureTarget = target || enemy;
   state = 'capturing'; captureTimer = 0; captureAudioCut = false; audio.stopChaseBGM(0.1); audio.playJumpscare(); ui.showCapture(); ui.startJumpscare();
   document.exitPointerLock && document.exitPointerLock();
 }
@@ -373,8 +404,8 @@ function loop() {
     // timeline 1.5s: 0.00-0.65s full jumpscare + violent camera snap -> 0.65-1.05s static + audio cut -> 1.05-1.50s SIGNAL LOST
     if (captureTimer < 0.65) {
       ui.setCapturePhase(0);
-      if (enemy.active) {
-        const targetYaw = Math.atan2(-(enemy.position.x - player.position.x), -(enemy.position.z - player.position.z));
+      if (captureTarget && captureTarget.active) {
+        const targetYaw = Math.atan2(-(captureTarget.position.x - player.position.x), -(captureTarget.position.z - player.position.z));
         player.yaw += (targetYaw - player.yaw) * 0.35;
         camera.position.copy(player.eyePos); camera.rotation.order = 'YXZ'; camera.rotation.y = player.yaw; camera.rotation.x = THREE.MathUtils.lerp(camera.rotation.x, 0.05, 0.25);
         camera.position.x += (Math.random() - 0.5) * 0.14; camera.position.y += (Math.random() - 0.5) * 0.14;
@@ -401,6 +432,7 @@ function loop() {
   if (input.consumeSonar()) {
     if (sonar.trigger(player.eyePos)) {
       sonarCount++; player.fireLaser();
+      map.triggerBreakerSonarPing(player.eyePos);
       const prox = enemy.active ? threatLevel() : 0;
       audio.playSonar(powerCount >= 2 && enemy.active && enemy.distanceTo(player.position) < 12 ? 1 : prox);
       if (enemy.active) {
@@ -434,13 +466,13 @@ function loop() {
   // of line-of-sight / interact state. Call updateLeak once per frame with the
   // horizontal distance to the nearest unactivated breaker when inside leakRadius.
   {
-    let nearestLeakDist = Infinity;
+    let nearestLeakDist = Infinity, nearestBr = null;
     for (const br of map.breakers) {
       if (br.activated) continue;
       const d = Math.hypot(br.position.x - player.position.x, br.position.z - player.position.z);
-      if (d < nearestLeakDist) nearestLeakDist = d;
+      if (d < nearestLeakDist) { nearestLeakDist = d; nearestBr = br; }
     }
-    if (nearestLeakDist <= BREAKER.leakRadius) audio.updateLeak(nearestLeakDist);
+    if (nearestBr && nearestLeakDist <= BREAKER.leakRadius) audio.updateLeak(nearestLeakDist, nearestBr.position);
   }
   // enemy
   if (enemy.active) {
@@ -471,9 +503,31 @@ function loop() {
       enemyPulseTimer = 2.6;
     }
   }
-  // High-Rack Watchers (creepy multi-eyed figures peering down from top shelves)
+  // Phase 2 Crawler (Gaze-Freeze) & Phase 3 Giant (Exit-Blocker) + Hide Prompt
   {
     const camDir = new THREE.Vector3(); camera.getWorldDirection(camDir);
+    if (crawler.active) {
+      crawler.update(dt, player.position, camDir, (pos) => audio.playCrawlerDrag(pos));
+      if (!player.isHiding && !debug.invincible && crawler.distanceTo(player.position) < 2.0) { startCapture(crawler); }
+    }
+    if (giant.active) {
+      giant.update(dt, player.position, (pos) => { audio.playGiantStep(pos); sonar.triggerEnemyWave(pos); });
+      if (!player.isHiding && !debug.invincible && giant.distanceTo(player.position) < 2.3) { startCapture(giant); }
+    }
+    // Hiding spot proximity prompt when standing near an H cell
+    let showHide = false;
+    if (!player.crouched && !currentBreaker) {
+      for (const hp of map.hidingSpots) {
+        const d = Math.hypot(hp.x - player.position.x, hp.z - player.position.z);
+        if (d < 3.0) {
+          const toH = new THREE.Vector3(hp.x - player.position.x, 0, hp.z - player.position.z).normalize();
+          const lookFlat = new THREE.Vector3(camDir.x, 0, camDir.z).normalize();
+          if (lookFlat.dot(toH) > 0.35) { showHide = true; break; }
+        }
+      }
+    }
+    ui.setHidePrompt(showHide);
+    // High-Rack Watchers (creepy multi-eyed figures peering down from top shelves)
     map.updateWatchers(dt, player.eyePos, camDir, powerCount, (wPos) => {
       audio.playWatcherRetreat(wPos);
       sonar.triggerEnemyWave(wPos);
@@ -526,7 +580,7 @@ function loop() {
   audio.updateHeartbeat(dt, threat);
   ui.updateHUD({ elapsed, power: powerCount, stamina: player.stamina, threat, exitOpen: powerCount >= 3 });
   ui.setHiding(player.isHiding);
-  debug.draw(player.position, enemy, map);
+  debug.draw(player.position, enemy, map, crawler, giant);
   renderer.render(scene, camera);
 }
 loop();

@@ -6,7 +6,7 @@ export class Player {
     this.camera = camera; this.position = new THREE.Vector3(startPos.x, 0, startPos.z);
     this.yaw = 0; this.pitch = 0; this.stamina = PLAYER.staminaMax; this.exhausted = false; this.exhaustTimer = 0;
     this.crouched = false; this.isHiding = false; this.moving = false; this.running = false; this.bobTime = 0; this.bobAmp = 0;
-    this.stepTimer = 0; this.onFootstep = null; this.onExhausted = null;
+    this.stepTimer = 0; this.bumpCooldown = 0; this.onFootstep = null; this.onExhausted = null; this.onWallBump = null;
     this.velocity = new THREE.Vector3();
     this.buildScanner(scene);
     this.recoil = 0;
@@ -67,13 +67,22 @@ export class Player {
     // H entry gate: if destination cell is H and not crouched, block both axes
     // axis separated sliding
     const tryPos = this.position.clone();
+    if (this.bumpCooldown > 0) this.bumpCooldown -= dt;
+    let bumpedType = null;
     // X axis
     let nx = this.position.x + dx;
     let test = new THREE.Vector3(nx, 0, this.position.z);
-    if (!this.wouldCollide(test, map)) this.position.x = nx;
+    const hitX = this.collideType(test, map);
+    if (!hitX) this.position.x = nx; else if (Math.abs(dx) > 0.002) bumpedType = hitX;
+    // Z axis
     let nz = this.position.z + dz;
     test = new THREE.Vector3(this.position.x, 0, nz);
-    if (!this.wouldCollide(test, map)) this.position.z = nz;
+    const hitZ = this.collideType(test, map);
+    if (!hitZ) this.position.z = nz; else if (Math.abs(dz) > 0.002) bumpedType = bumpedType || hitZ;
+    if (bumpedType && hasMove && this.bumpCooldown <= 0) {
+      this.bumpCooldown = this.running ? 0.45 : 0.36;
+      if (this.onWallBump) this.onWallBump(bumpedType, this.running, this.eyePos);
+    }
     // head bob & footsteps
     if (hasMove) {
       this.bobTime += dt * (this.running ? 11 : this.crouched ? 5 : 7.5); this.bobAmp = THREE.MathUtils.lerp(this.bobAmp, this.crouched ? 0.012 : 0.035, 0.1);
@@ -97,10 +106,10 @@ export class Player {
   }
   fireLaser() { this.laserTimer = 0.15; this.triggerRecoil(); }
   setLED(ready) { this.ledMat.color.setHex(ready ? 0x00ff66 : 0xff2222); if (!ready && Math.floor(performance.now() / 250) % 2 === 0) this.ledMat.color.setHex(0x440000); }
-  wouldCollide(pos, map) {
+  collideType(pos, map) {
     const g = worldToGrid(pos.x, pos.z);
-    // H gate: check cell at pos plus radius corners simplified to center cell
-    if (cellAt(g.col, g.row) === 'H' && !this.crouched) return true;
-    return map.collides(pos, PLAYER.radius);
+    if (cellAt(g.col, g.row) === 'H' && !this.crouched) return 'H';
+    return map.collidesType ? map.collidesType(pos, PLAYER.radius) : (map.collides(pos, PLAYER.radius) ? 'W' : null);
   }
+  wouldCollide(pos, map) { return !!this.collideType(pos, map); }
 }

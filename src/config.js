@@ -3,20 +3,27 @@ export const CEILING_HEIGHT = 8.0;
 export const RACK_HEIGHT = 6.5;
 export const WALL_COLOR = 0x050506;
 export const FOG_COLOR = 0x020203;
-export const FOG_DENSITY = 0.12;
+export const FOG_DENSITY = 0.115;
 
+// 19x15 (76m x 60m) expanded warehouse map
+// W: Wall, F: Freezer (North), R: Giant Rack, H: Hiding Gap (crouch only),
+// B: Breaker candidate (West / East / North), E: Start & Exit (sealed on both sides)
 export const WAREHOUSE_MAP = [
-  "WWWWWWFFFWWWWWW",
-  "W..B.......B..W",
-  "W.RRR.RRR.RRR.W",
-  "W.RHR.R.R.RHR.W",
-  "W.............W",
-  "W.RRR.R.R.RRR.W",
-  "W.R.R.RHR.R.R.W",
-  "W.............W",
-  "W.RRR.R.R.RRR.W",
-  "W..B.......B..W",
-  "WWWWWW.E.WWWWWW",
+  "WWWWWWWFFFFFWWWWWWW",
+  "W..B...........B..W",
+  "W.RRR.RRR.RRR.RRR.W",
+  "W.RHR.R.R.R.R.RHR.W",
+  "W.................W",
+  "W.RRR.R.R.R.R.RRR.W",
+  "W.R.R.RHR.RHR.R.R.W",
+  "W.................W",
+  "W.RRR.R.R.R.R.RRR.W",
+  "W.RHR.R.R.R.R.RHR.W",
+  "W.................W",
+  "W.RRR.RRR.RRR.RRR.W",
+  "W.R.R...RHR...R.R.W",
+  "W..B...........B..W",
+  "WWWWWWWWWEWWWWWWWWW",
 ];
 export const MAP_ROWS = WAREHOUSE_MAP.length;
 export const MAP_COLS = WAREHOUSE_MAP[0].length;
@@ -33,24 +40,26 @@ export const PLAYER = {
   staminaRegen: 18,
   staminaRegenIdle: 24,
   exhaustTime: 2.5,
-  runNoiseRadius: 14,
+  runNoiseRadius: 15,
+  crashNoiseRadius: 20,
   eyeHeightLerp: 10,
 };
 
 export const SONAR = {
-  speed: 12.0,
-  maxRadius: 25.0,
-  tailWidth: 4.5,
+  speed: 13.0,
+  maxRadius: 30.0,
+  tailWidth: 5.0,
   persist: 6.5,
   cooldown: 3.0,
-  hearingRange: 45,
+  hearingRange: 48,
   colorWall: 0x00ffcc,
+  colorHide: 0x55aaff,
   colorBreakerOff: 0xffdd00,
   colorBreakerOn: 0x00ff66,
   colorEnemy: 0xff1122,
 };
 
-export const BREAKER = { interactDistance: 2.5, holdTime: 1.8, leakRadius: 8 };
+export const BREAKER = { interactDistance: 2.6, holdTime: 1.8, leakRadius: 14 };
 
 export const ENEMY = { captureDistance: 2.2, searchTime: 2.0, frenzyRepath: 4.0 };
 

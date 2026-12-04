@@ -428,5 +428,58 @@ export class AudioEngine {
       this.heartbeatTimer = interval;
     }
   }
-  updateLeak(dist) { if (this.ctx && dist < 8 && Math.random() < 0.02) this.noise(this.now(), 0.05, 0.08 * (1 - dist / 8), 3000, 'highpass'); }
+  playWallBump(type, running) {
+    if (!this.ctx) return;
+    const t = this.now();
+    if (running) {
+      // Loud sprint crash into rack/wall (alerts nearby monsters!)
+      this.noise(t, 0.36, 0.52, 950, 'bandpass');
+      this.osc('sawtooth', 165, t, 0.28, 0.26);
+      this.osc('triangle', 480, t, 0.20, 0.18);
+      return;
+    }
+    if (type === 'R') {
+      // Steel rack clank + cardboard rustle
+      this.osc('triangle', 320 + Math.random() * 80, t, 0.09, 0.14);
+      this.noise(t + 0.02, 0.12, 0.12, 1200, 'bandpass');
+    } else if (type === 'H') {
+      // Low steel beam bonk (hint to crouch)
+      this.osc('sine', 240, t, 0.11, 0.16);
+      this.osc('triangle', 520, t, 0.06, 0.10);
+    } else {
+      // Concrete wall dull thud
+      this.osc('sine', 85, t, 0.10, 0.16);
+      this.noise(t, 0.07, 0.10, 320, 'lowpass');
+    }
+  }
+  playCrawlerDrag(pos) {
+    if (!this.ctx) return;
+    const t = this.now(), p = this.makePanner(pos, 3, 28);
+    this.noise(t, 0.22, 0.24, 1500, 'bandpass', p);
+    this.osc('triangle', 220 + Math.random() * 120, t, 0.05, 0.06, p);
+    setTimeout(() => { try { p.disconnect(); } catch (e) {} }, 600);
+  }
+  playGiantStep(pos) {
+    if (!this.ctx) return;
+    const t = this.now(), p = this.makePanner(pos, 8, 55);
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(68, t); o.frequency.exponentialRampToValueAtTime(28, t + 0.32);
+    g.gain.setValueAtTime(0.62, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+    o.connect(g); g.connect(p); o.start(t); o.stop(t + 0.4);
+    this.noise(t, 0.18, 0.24, 240, 'lowpass', p);
+    setTimeout(() => { try { p.disconnect(); } catch (e) {} }, 900);
+  }
+  updateLeak(dist, pos) {
+    if (!this.ctx || dist > 14 || Math.random() >= 0.032) return;
+    const t = this.now();
+    const vol = 0.14 * (1 - dist / 14);
+    if (pos) {
+      const p = this.makePanner(pos, 4, 18);
+      this.noise(t, 0.07, vol, 3200, 'highpass', p);
+      this.osc('sawtooth', 120, t, 0.04, vol * 0.35, p);
+      setTimeout(() => { try { p.disconnect(); } catch (e) {} }, 300);
+    } else {
+      this.noise(t, 0.06, vol, 3200, 'highpass');
+    }
+  }
 }

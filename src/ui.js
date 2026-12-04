@@ -12,7 +12,7 @@ export class UIManager {
     this.intro = this.el('intro-screen'); this.introText = this.el('intro-text');
     this.titleBg = this.el('title-bg-canvas'); this.titleClock = this.el('title-clock');
     this.scareCanvas = this.el('jumpscare-canvas'); this._scareRaf = 0; this._scareStart = 0; this._scareMode = null; this._scareDur = 0;
-    this.paToast = this.el('pa-toast'); this._paTimer = null;
+    this.paToast = this.el('pa-toast'); this._paTimer = null; this.hidePrompt = this.el('hide-prompt');
     this.touchEnabled = false;
     this._titleRaf = 0; this._titleSec = 10 * 60 + 4; this._titleClockTimer = null;
     this.startNoise();
@@ -206,6 +206,7 @@ export class UIManager {
   }
   showInteract(ratio) { if (!this.interact) return; this.interact.style.display = 'block'; if (this.interactRing) this.interactRing.style.setProperty('--hold', ratio); if (this.interactRing) this.interactRing.style.background = `conic-gradient(#0fc ${ratio*360}deg, rgba(255,255,255,0.15) ${ratio*360}deg)`; }
   hideInteract() { if (this.interact) this.interact.style.display = 'none'; }
+  setHidePrompt(show) { if (this.hidePrompt) this.hidePrompt.style.display = show ? 'block' : 'none'; }
   showCapture() { this.capturing = true; this.hideTouchUI(); if (this.captureOverlay) { this.captureOverlay.style.display = 'flex'; } if (this.noiseCanvas) this.noiseCanvas.style.display = 'block'; }
   // ---- Full-screen Lunging Jumpscare & Mini-Scare Canvas Renderer ----
   startJumpscare() {

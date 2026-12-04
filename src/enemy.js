@@ -100,7 +100,7 @@ export class CartEnemy {
       const mesh = new THREE.Mesh(geo, m);
       mesh.position.set(x, y, z);
       parent.add(mesh);
-      const lines = sonar.makeEdges(geo, SONAR.colorEnemy);
+      const lines = sonar.makeEdges(geo, SONAR.colorEnemy, 0.014);
       lines.position.copy(mesh.position);
       parent.add(lines);
       return { mesh, lines };
@@ -119,7 +119,7 @@ export class CartEnemy {
     const lump = new THREE.Mesh(lumpGeo, mat);
     lump.position.set(0.04, 0.86, -0.92); lump.scale.set(1.25, 0.8, 0.95);
     this.group.add(lump);
-    const lumpLines = sonar.makeEdges(lumpGeo, SONAR.colorEnemy);
+    const lumpLines = sonar.makeEdges(lumpGeo, SONAR.colorEnemy, 0.014);
     lumpLines.position.copy(lump.position); lumpLines.scale.copy(lump.scale).multiplyScalar(1.003);
     this.group.add(lumpLines);
 
@@ -127,7 +127,7 @@ export class CartEnemy {
     const wheelGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.06, 10);
     [[-0.46, -1.2], [0.46, -1.2], [-0.46, -0.64], [0.46, -0.64]].forEach(([x, z]) => {
       const w = new THREE.Mesh(wheelGeo, mat); w.rotation.z = Math.PI / 2; w.position.set(x, 0.14, z); this.group.add(w);
-      const l = sonar.makeEdges(wheelGeo, SONAR.colorEnemy); l.position.copy(w.position); l.rotation.copy(w.rotation); this.group.add(l);
+      const l = sonar.makeEdges(wheelGeo, SONAR.colorEnemy, 0.014); l.position.copy(w.position); l.rotation.copy(w.rotation); this.group.add(l);
     });
 
     // ---- Elongated Hunched Monster Body (~2.45m tall) ----
@@ -179,7 +179,7 @@ export class CartEnemy {
     head.position.set(0, 0.42, -0.04);
     head.scale.set(0.86, 1.38, 0.92);
     this.headPivot.add(head);
-    const hl = sonar.makeEdges(headGeo, SONAR.colorEnemy);
+    const hl = sonar.makeEdges(headGeo, SONAR.colorEnemy, 0.014);
     hl.position.copy(head.position); hl.scale.copy(head.scale).multiplyScalar(1.003);
     this.headPivot.add(hl);
 
@@ -293,6 +293,257 @@ export class CartEnemy {
       this.torsoPivot.rotation.x = -0.22;
       this.eyeMat.color.setHex(0x880a0a);
     }
+  }
+  distanceTo(pos) { return this.position.distanceTo(pos); }
+}
+
+
+// ---- Phase 2 Monster: Reverse-Joint Bridge Crawler (Gaze-Freeze / Weeping Angel) ----
+export class CrawlerEnemy {
+  constructor(scene, sonar) {
+    this.active = false;
+    this.position = new THREE.Vector3(0, 0, -999);
+    this.path = []; this.pathIndex = 0; this.repathTimer = 0;
+    this.heading = 0; this.frozen = false; this.wasFrozen = false;
+    this.poseIndex = 0; this.dragTimer = 0; this.stepPhase = 0;
+    this.group = new THREE.Group();
+    this.buildMesh(sonar);
+    this.group.visible = false;
+    scene.add(this.group);
+  }
+  buildMesh(sonar) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0x050506 });
+    const darkMat = new THREE.MeshLambertMaterial({ color: 0x161416 });
+    const addPart = (geo, x, y, z, parent = this.group, m = darkMat) => {
+      const mesh = new THREE.Mesh(geo, m); mesh.position.set(x, y, z); parent.add(mesh);
+      const lines = sonar.makeEdges(geo, SONAR.colorEnemy, 0.016); lines.position.copy(mesh.position); parent.add(lines);
+      return { mesh, lines };
+    };
+    this.bodyPivot = new THREE.Group();
+    this.bodyPivot.position.set(0, 0.52, 0);
+    this.group.add(this.bodyPivot);
+
+    // Arched inverted bridge torso
+    addPart(new THREE.BoxGeometry(0.42, 0.22, 0.95), 0, 0.06, 0, this.bodyPivot);
+    for (let i = -1; i <= 1; i++) {
+      addPart(new THREE.BoxGeometry(0.50, 0.05, 0.08), 0, 0.17, i * 0.24, this.bodyPivot, mat);
+    }
+
+    // 4 splayed reverse-jointed spindly limbs
+    this.limbs = [];
+    const limbDefs = [
+      { sx: -1, sz: -1, x: -0.32, z: -0.38 },
+      { sx: 1,  sz: -1, x:  0.32, z: -0.38 },
+      { sx: -1, sz:  1, x: -0.32, z:  0.38 },
+      { sx: 1,  sz:  1, x:  0.32, z:  0.38 },
+    ];
+    for (const ld of limbDefs) {
+      const piv = new THREE.Group();
+      piv.position.set(ld.x, 0.02, ld.z);
+      this.bodyPivot.add(piv);
+      const u = addPart(new THREE.BoxGeometry(0.08, 0.56, 0.08), ld.sx * 0.16, 0.16, ld.sz * 0.08, piv);
+      u.mesh.rotation.z = -ld.sx * 0.75; u.lines.rotation.z = -ld.sx * 0.75;
+      const l = addPart(new THREE.BoxGeometry(0.07, 0.68, 0.07), ld.sx * 0.36, -0.22, ld.sz * 0.16, piv);
+      l.mesh.rotation.z = ld.sx * 0.25; l.lines.rotation.z = ld.sx * 0.25;
+      this.limbs.push(piv);
+    }
+
+    // Upside-down head staring forward from under the arched chest
+    this.headPivot = new THREE.Group();
+    this.headPivot.position.set(0, -0.02, -0.52);
+    this.bodyPivot.add(this.headPivot);
+    const hGeo = new THREE.SphereGeometry(0.19, 10, 8);
+    const hMesh = new THREE.Mesh(hGeo, darkMat);
+    hMesh.scale.set(0.88, 1.3, 0.92);
+    this.headPivot.add(hMesh);
+    const hLines = sonar.makeEdges(hGeo, SONAR.colorEnemy, 0.016);
+    hLines.scale.copy(hMesh.scale).multiplyScalar(1.003);
+    this.headPivot.add(hLines);
+
+    // Pale milky-white dead eyes (distinct from CartEnemy's red eyes!)
+    const whiteEyeMat = new THREE.MeshBasicMaterial({ color: 0xd8ebe4 });
+    const eGeo = new THREE.SphereGeometry(0.024, 6, 6);
+    const eL = new THREE.Mesh(eGeo, whiteEyeMat); eL.position.set(-0.065, -0.03, -0.175);
+    const eR = new THREE.Mesh(eGeo, whiteEyeMat); eR.position.set(0.065, -0.03, -0.175);
+    this.headPivot.add(eL, eR);
+
+    this.group.traverse(o => { o.frustumCulled = false; });
+  }
+  spawn(pos) {
+    this.position.copy(pos); this.group.visible = true; this.active = true;
+    this.path = []; this.pathIndex = 0; this.repathTimer = 0; this.frozen = false;
+    this.applyPose(0);
+    this.syncMesh();
+  }
+  despawn() { this.active = false; this.group.visible = false; this.position.set(0, 0, -999); }
+  cell() { return worldToGrid(this.position.x, this.position.z); }
+  applyPose(idx) {
+    this.poseIndex = idx % 4;
+    if (this.poseIndex === 0) {
+      this.bodyPivot.position.y = 0.50; this.bodyPivot.rotation.set(0.05, 0, 0);
+      this.headPivot.rotation.set(0.15, 0, Math.PI); // upside down
+    } else if (this.poseIndex === 1) {
+      this.bodyPivot.position.y = 0.36; this.bodyPivot.rotation.set(-0.18, 0, 0.22);
+      this.headPivot.rotation.set(0.0, 0.2, Math.PI * 0.55); // crooked 90 deg
+    } else if (this.poseIndex === 2) {
+      this.bodyPivot.position.y = 0.62; this.bodyPivot.rotation.set(0.24, 0, -0.18);
+      this.headPivot.rotation.set(-0.2, -0.15, -Math.PI * 0.72);
+    } else {
+      this.bodyPivot.position.y = 0.42; this.bodyPivot.rotation.set(0.0, 0, 0.32);
+      this.headPivot.rotation.set(0.25, 0, Math.PI * 1.18);
+    }
+  }
+  update(dt, playerPos, cameraDir, onDrag) {
+    if (!this.active) return;
+    const toMe = new THREE.Vector3(this.position.x - playerPos.x, 0, this.position.z - playerPos.z);
+    const dist = toMe.length();
+    const lookFlat = new THREE.Vector3(cameraDir.x, 0, cameraDir.z).normalize();
+    const dot = dist > 0.01 ? lookFlat.dot(toMe.clone().normalize()) : 1;
+    // Frozen whenever the player is looking toward it within 26m
+    this.frozen = (dist < 26 && dot > 0.48);
+
+    if (this.frozen) {
+      if (!this.wasFrozen) {
+        // Snap into a new unsettling pose right as it freezes!
+        this.applyPose(this.poseIndex + 1);
+      }
+      this.wasFrozen = true;
+      this.syncMesh();
+      return;
+    }
+    this.wasFrozen = false;
+
+    // Creep rapidly toward player while unobserved
+    this.repathTimer -= dt;
+    if (this.repathTimer <= 0) {
+      this.repathTimer = 1.6;
+      const goal = nearestWalkable(worldToGrid(playerPos.x, playerPos.z).col, worldToGrid(playerPos.x, playerPos.z).row);
+      this.path = bfsPath(this.cell(), goal);
+      this.pathIndex = 0;
+    }
+    const speed = 4.7;
+    if (this.path && this.pathIndex < this.path.length) {
+      const node = this.path[this.pathIndex]; const w = gridToWorld(node.col, node.row);
+      const dx = w.x - this.position.x, dz = w.z - this.position.z; const d = Math.hypot(dx, dz);
+      if (d < 0.25) this.pathIndex++;
+      else {
+        this.heading = Math.atan2(dx, dz);
+        this.position.x += (dx / d) * speed * dt;
+        this.position.z += (dz / d) * speed * dt;
+        this.stepPhase += dt * 14;
+        this.dragTimer -= dt;
+        if (this.dragTimer <= 0) {
+          this.dragTimer = 0.55;
+          if (onDrag) onDrag(this.position);
+        }
+      }
+    }
+    this.syncMesh();
+  }
+  syncMesh() {
+    this.group.position.copy(this.position);
+    this.group.rotation.y = this.heading + Math.PI;
+    if (!this.frozen) {
+      this.limbs.forEach((l, i) => { l.rotation.x = Math.sin(this.stepPhase + i * 1.6) * 0.35; });
+    }
+  }
+  distanceTo(pos) { return this.position.distanceTo(pos); }
+}
+
+// ---- Phase 3 Monster: 5.5m Tall Exit-Blocking Giant ----
+export class GiantEnemy {
+  constructor(scene, sonar) {
+    this.active = false;
+    this.position = new THREE.Vector3(0, 0, -999);
+    this.path = []; this.pathIndex = 0; this.repathTimer = 0;
+    this.heading = 0; this.stepPhase = 0; this.stepSoundTimer = 0;
+    this.group = new THREE.Group();
+    this.buildMesh(sonar);
+    this.group.visible = false;
+    scene.add(this.group);
+  }
+  buildMesh(sonar) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0x040304 });
+    const darkMat = new THREE.MeshLambertMaterial({ color: 0x151114 });
+    const addBox = (w, h, d, x, y, z, parent = this.group, m = darkMat) => {
+      const geo = new THREE.BoxGeometry(w, h, d);
+      const mesh = new THREE.Mesh(geo, m); mesh.position.set(x, y, z); parent.add(mesh);
+      const lines = sonar.makeEdges(geo, SONAR.colorEnemy, 0.02); lines.position.copy(mesh.position); parent.add(lines);
+      return { mesh, lines };
+    };
+    // Ultra-long pillar-like legs (3.2m tall)
+    this.legL = new THREE.Group(); this.legL.position.set(-0.34, 3.2, 0); this.group.add(this.legL);
+    addBox(0.20, 3.2, 0.22, 0, -1.6, 0, this.legL);
+    this.legR = new THREE.Group(); this.legR.position.set(0.34, 3.2, 0); this.group.add(this.legR);
+    addBox(0.20, 3.2, 0.22, 0, -1.6, 0, this.legR);
+
+    // Gaunt elongated torso (y: 3.2 -> 4.75)
+    addBox(0.95, 1.55, 0.42, 0, 3.95, 0);
+    // Long dangling arms reaching down past eye level
+    addBox(0.14, 2.75, 0.14, -0.62, 3.15, -0.10);
+    addBox(0.14, 2.75, 0.14,  0.62, 3.15, -0.10);
+
+    // Huge peering head at y = 5.25m looking DOWN at the player
+    this.headPivot = new THREE.Group();
+    this.headPivot.position.set(0, 4.85, -0.14);
+    this.headPivot.rotation.x = 0.42; // peering downward
+    this.group.add(this.headPivot);
+    const hGeo = new THREE.SphereGeometry(0.42, 12, 10);
+    const hMesh = new THREE.Mesh(hGeo, darkMat); hMesh.position.set(0, 0.42, 0); hMesh.scale.set(0.88, 1.38, 0.92);
+    this.headPivot.add(hMesh);
+    const hLines = sonar.makeEdges(hGeo, SONAR.colorEnemy, 0.02); hLines.position.copy(hMesh.position); hLines.scale.copy(hMesh.scale).multiplyScalar(1.003);
+    this.headPivot.add(hLines);
+
+    // 5 uneven glowing red eyes peering down from high above
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff1620 });
+    const eyes = [[-0.14, 0.48, -0.36], [0.14, 0.46, -0.36], [-0.05, 0.58, -0.34], [0.18, 0.56, -0.32], [0.02, 0.36, -0.37]];
+    for (const [ex, ey, ez] of eyes) {
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), eyeMat);
+      e.position.set(ex, ey, ez); this.headPivot.add(e);
+    }
+    this.group.traverse(o => { o.frustumCulled = false; });
+  }
+  spawn(pos) {
+    this.position.copy(pos); this.group.visible = true; this.active = true;
+    this.path = []; this.pathIndex = 0; this.repathTimer = 0; this.stepSoundTimer = 0.2;
+    this.syncMesh();
+  }
+  despawn() { this.active = false; this.group.visible = false; this.position.set(0, 0, -999); }
+  cell() { return worldToGrid(this.position.x, this.position.z); }
+  update(dt, playerPos, onStep) {
+    if (!this.active) return;
+    this.repathTimer -= dt;
+    if (this.repathTimer <= 0) {
+      this.repathTimer = 3.0;
+      const goal = nearestWalkable(worldToGrid(playerPos.x, playerPos.z).col, worldToGrid(playerPos.x, playerPos.z).row);
+      this.path = bfsPath(this.cell(), goal);
+      this.pathIndex = 0;
+    }
+    const speed = 2.9;
+    if (this.path && this.pathIndex < this.path.length) {
+      const node = this.path[this.pathIndex]; const w = gridToWorld(node.col, node.row);
+      const dx = w.x - this.position.x, dz = w.z - this.position.z; const d = Math.hypot(dx, dz);
+      if (d < 0.3) this.pathIndex++;
+      else {
+        this.heading = Math.atan2(dx, dz);
+        this.position.x += (dx / d) * speed * dt;
+        this.position.z += (dz / d) * speed * dt;
+        this.stepPhase += dt * 4.2;
+        this.stepSoundTimer -= dt;
+        if (this.stepSoundTimer <= 0) {
+          this.stepSoundTimer = 0.78;
+          if (onStep) onStep(this.position);
+        }
+      }
+    }
+    this.syncMesh();
+  }
+  syncMesh() {
+    this.group.position.copy(this.position);
+    this.group.rotation.y = this.heading + Math.PI;
+    this.legL.rotation.x = Math.sin(this.stepPhase) * 0.28;
+    this.legR.rotation.x = -Math.sin(this.stepPhase) * 0.28;
+    this.headPivot.rotation.z = Math.sin(this.stepPhase * 0.5) * 0.16;
   }
   distanceTo(pos) { return this.position.distanceTo(pos); }
 }
