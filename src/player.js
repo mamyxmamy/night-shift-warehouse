@@ -10,6 +10,7 @@ export class Player {
     this.velocity = new THREE.Vector3();
     this.buildScanner(scene);
     this.recoil = 0;
+    this.sensitivity = 1.0;
   }
   buildScanner(parentScene) {
     const camHolder = this.camera;
@@ -34,7 +35,8 @@ export class Player {
   get eyePos() { return new THREE.Vector3(this.position.x, this.currentHeight || PLAYER.standHeight, this.position.z); }
   update(dt, input, map) {
     const md = input.consumeMouse();
-    const targetYawDelta = -md.dx * 0.0022, targetPitchDelta = -md.dy * 0.0022;
+    const sens = 0.0022 * this.sensitivity;
+    const targetYawDelta = -md.dx * sens, targetPitchDelta = -md.dy * sens;
     this.yaw += targetYawDelta; this.pitch = THREE.MathUtils.clamp(this.pitch + targetPitchDelta, -1.45, 1.45);
     this.lagYaw = THREE.MathUtils.lerp(this.lagYaw, targetYawDelta, 0.35); this.lagPitch = THREE.MathUtils.lerp(this.lagPitch, targetPitchDelta, 0.35);
 

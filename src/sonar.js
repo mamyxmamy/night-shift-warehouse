@@ -11,20 +11,32 @@ void main(){
 const FRAG = `
 uniform vec3 uOrigin; uniform float uRadius; uniform float uMaxRadius; uniform float uTailWidth; uniform vec3 uColor;
 uniform float uAge; uniform float uPersist; uniform float uSpeed;
+uniform vec3 uEnemyOrigin; uniform float uEnemyRadius; uniform float uEnemyMaxRadius;
 varying vec3 vWorld;
 void main(){
   float d = distance(vWorld, uOrigin);
   float tail = clamp(1.0 - (uRadius - d) / uTailWidth, 0.0, 1.0);
   float head = smoothstep(uRadius, uRadius - 0.35, d);
   float fade = clamp(1.0 - uRadius / uMaxRadius, 0.15, 1.0);
-  // lingering echo: once the front has passed, the contour stays lit and
-  // fades linearly over uPersist seconds since its arrival time
   float arrival = d / uSpeed;
   float persist = (uAge > arrival) ? clamp(1.0 - (uAge - arrival) / uPersist, 0.0, 1.0) : 0.0;
-  float a = (d <= uRadius) ? max(tail, persist) * head * fade : 0.0;
-  // also keep a very faint echo just behind front
-  gl_FragColor = vec4(uColor, a);
-  if(a < 0.01) discard;
+  float a = (d <= uRadius && uRadius > 0.0) ? max(tail, persist) * head * fade : 0.0;
+
+  // Secondary red reverse-sonar pulse from monster impacts / sudden brakes
+  float ea = 0.0;
+  if (uEnemyRadius > 0.0) {
+    float ed = distance(vWorld, uEnemyOrigin);
+    float etail = clamp(1.0 - (uEnemyRadius - ed) / 2.6, 0.0, 1.0);
+    float ehead = smoothstep(uEnemyRadius, uEnemyRadius - 0.35, ed);
+    float efade = clamp(1.0 - uEnemyRadius / uEnemyMaxRadius, 0.0, 1.0);
+    ea = (ed <= uEnemyRadius) ? etail * ehead * efade * 0.85 : 0.0;
+  }
+
+  float outA = max(a, ea);
+  if (outA < 0.01) discard;
+  vec3 enemyCol = vec3(1.0, 0.07, 0.14);
+  vec3 finalCol = (ea > a) ? mix(uColor, enemyCol, clamp(ea / max(outA, 0.001), 0.0, 1.0)) : uColor;
+  gl_FragColor = vec4(finalCol, outA);
 }`;
 
 export class SonarSystem {
@@ -37,12 +49,17 @@ export class SonarSystem {
       uAge: { value: 0 },
       uPersist: { value: SONAR.persist },
       uSpeed: { value: SONAR.speed },
+      uEnemyOrigin: { value: new THREE.Vector3(0, -999, 0) },
+      uEnemyRadius: { value: 0 },
+      uEnemyMaxRadius: { value: 12.5 },
     };
     this.active = false;
     this.age = 0;
     this.radius = 0;
     this.cooldown = 0;
     this.origin = new THREE.Vector3();
+    this.enemyActive = false;
+    this.enemyRadius = 0;
   }
   makeMaterial(colorHex) {
     return new THREE.ShaderMaterial({
@@ -50,6 +67,7 @@ export class SonarSystem {
       uniforms: {
         uOrigin: this.shared.uOrigin, uRadius: this.shared.uRadius, uMaxRadius: this.shared.uMaxRadius, uTailWidth: this.shared.uTailWidth,
         uAge: this.shared.uAge, uPersist: this.shared.uPersist, uSpeed: this.shared.uSpeed,
+        uEnemyOrigin: this.shared.uEnemyOrigin, uEnemyRadius: this.shared.uEnemyRadius, uEnemyMaxRadius: this.shared.uEnemyMaxRadius,
         uColor: { value: new THREE.Color(colorHex) },
       },
     });
@@ -70,16 +88,38 @@ export class SonarSystem {
     this.shared.uAge.value = 0;
     return true;
   }
+  triggerEnemyWave(pos) {
+    this.shared.uEnemyOrigin.value.set(pos.x, 1.2, pos.z);
+    this.enemyRadius = 0.01;
+    this.enemyActive = true;
+    this.shared.uEnemyRadius.value = 0.01;
+  }
   update(dt) {
     if (this.cooldown > 0) this.cooldown -= dt;
     if (this.active) {
       this.age += dt;
       this.radius += SONAR.speed * dt;
-      // stay active until the farthest contour (at maxRadius) has had its
-      // full persist time after the front reached it
-      if (this.age >= SONAR.maxRadius / SONAR.speed + SONAR.persist) { this.active = false; this.radius = 0; this.age = 0; this.shared.uRadius.value = 0; this.shared.uAge.value = 0; }
-      else { this.shared.uRadius.value = this.radius; this.shared.uAge.value = this.age; }
+      if (this.age >= SONAR.maxRadius / SONAR.speed + SONAR.persist) {
+        this.active = false; this.radius = 0; this.age = 0;
+        this.shared.uRadius.value = 0; this.shared.uAge.value = 0;
+      } else {
+        this.shared.uRadius.value = this.radius; this.shared.uAge.value = this.age;
+      }
+    }
+    if (this.enemyActive) {
+      this.enemyRadius += 14.0 * dt;
+      if (this.enemyRadius >= this.shared.uEnemyMaxRadius.value) {
+        this.enemyActive = false; this.enemyRadius = 0;
+        this.shared.uEnemyRadius.value = 0;
+      } else {
+        this.shared.uEnemyRadius.value = this.enemyRadius;
+      }
     }
   }
-  reset() { this.active = false; this.radius = 0; this.age = 0; this.cooldown = 0; this.shared.uRadius.value = 0; this.shared.uAge.value = 0; }
+  reset() {
+    this.active = false; this.radius = 0; this.age = 0; this.cooldown = 0;
+    this.shared.uRadius.value = 0; this.shared.uAge.value = 0;
+    this.enemyActive = false; this.enemyRadius = 0;
+    this.shared.uEnemyRadius.value = 0;
+  }
 }

@@ -1,0 +1,29 @@
+{
+  "name": "NIGHT SHIFT: WAREHOUSE",
+  "short_name": "NIGHT SHIFT",
+  "description": "停電した深夜倉庫。スキャナーのソナー音だけを頼りに予備ブレーカーを起動し、脱出する3D一人称POVホラー。",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": [
+    "fullscreen",
+    "standalone"
+  ],
+  "orientation": "landscape",
+  "background_color": "#000000",
+  "theme_color": "#020504",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -9,6 +9,14 @@ import { AudioEngine } from './audio.js';
 import { UIManager } from './ui.js';
 import { DebugSystem } from './debug.js';
 
+
+// ---- PWA Service Worker registration ----
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
 const container = document.getElementById('game-container');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(FOG_COLOR);
@@ -64,6 +72,40 @@ let state = 'title'; // title, intro, playing, paused, capturing, dead, clear
 let powerCount = 0, elapsed = 0, sonarCount = 0, holdTime = 0, currentBreaker = null;
 let captureTimer = 0, flashTimer = 0, emergencyTimer = 0, startedAt = 0;
 let captureAudioCut = false;
+let miniScareCooldown = 0, miniScareCount = 0;
+let chimePlayed = false, chimeTimer = 24, whisperTimer = 18, crashPlayed = false, crashTimer = 36;
+let enemyPulseTimer = 0, hidingCloseCall = false;
+
+// ---- Settings (Volume & Sensitivity, saved to localStorage) ----
+const SETTINGS_KEY = 'nsw_settings_v1';
+const BEST_KEY = 'nsw_best_time_v1';
+function loadSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+    const vol = typeof s.volume === 'number' ? Math.max(0, Math.min(100, s.volume)) : 80;
+    const sens = typeof s.sens === 'number' ? Math.max(40, Math.min(220, s.sens)) : 100;
+    return { volume: vol, sens };
+  } catch (e) { return { volume: 80, sens: 100 }; }
+}
+function applySettings(vol, sens) {
+  audio.setMasterVolume(vol / 100);
+  player.sensitivity = sens / 100;
+  const vEl = document.getElementById('opt-volume'), vVal = document.getElementById('opt-volume-val');
+  const sEl = document.getElementById('opt-sens'), sVal = document.getElementById('opt-sens-val');
+  if (vEl) vEl.value = String(vol);
+  if (vVal) vVal.textContent = `${vol}%`;
+  if (sEl) sEl.value = String(sens);
+  if (sVal) sVal.textContent = `${(sens / 100).toFixed(1)}x`;
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ volume: vol, sens })); } catch (e) {}
+}
+{
+  const initSet = loadSettings();
+  applySettings(initSet.volume, initSet.sens);
+  const vEl = document.getElementById('opt-volume');
+  const sEl = document.getElementById('opt-sens');
+  if (vEl) vEl.addEventListener('input', () => applySettings(Number(vEl.value), Number(sEl ? sEl.value : 100)));
+  if (sEl) sEl.addEventListener('input', () => applySettings(Number(vEl ? vEl.value : 80), Number(sEl.value)));
+}
 let f2Prev = false, rPrev = false;
 // Previous enemy state, compared each frame to drive the chase BGM
 // (sting on entering CHASE/FRENZY, fade-out when the hunt ends).
@@ -104,9 +146,11 @@ function activateBreaker(br) {
     if (enemy.state === 'INACTIVE') enemy.state = 'PATROL';
     audio.startCart();
   } else if (powerCount === 2) {
-    flashTimer = 0.18; flashLight.intensity = 60; audio.playFlash();
+    flashTimer = 0.24; flashLight.intensity = 70; audio.playFlash(); audio.playMiniScare(); ui.triggerMiniScare(240);
   } else if (powerCount === 3) {
-    audio.playAlarm(); enemy.enterFrenzy(player.position);
+    audio.playAlarm(); audio.playShutter(); map.openExit();
+    ui.showPAToast('搬出口シャッター開放――南へ逃げろ', 3800);
+    enemy.enterFrenzy(player.position);
   }
 }
 function nearestInteractBreaker() {
@@ -123,11 +167,14 @@ function nearestInteractBreaker() {
   return best;
 }
 function resetGame() {
-  powerCount = 0; elapsed = 0; sonarCount = 0; holdTime = 0; captureTimer = 0; captureAudioCut = false; flashTimer = 0;
+  powerCount = 0; elapsed = 0; sonarCount = 0; holdTime = 0; captureTimer = 0; captureAudioCut = false; flashTimer = 0; miniScareCooldown = 0; miniScareCount = 0;
+  chimePlayed = false; chimeTimer = 20 + Math.random() * 14; whisperTimer = 15 + Math.random() * 10; crashPlayed = false; crashTimer = 30 + Math.random() * 15;
+  enemyPulseTimer = 0; hidingCloseCall = false;
+  map.resetWatchers(); map.resetExit();
   if (input.resetTouchState) input.resetTouchState();
   for (const br of map.breakers) { br.activated = false; br.ledMat.color.setHex(0xff2222); br.lines.material = sonar.makeMaterial(SONAR.colorBreakerOff); if (br.lever) br.lever.rotation.x = 0.6; }
   // Note: breaker positions stay as initially selected for this page load; full reload re-randomises.
-  enemy.despawn(); audio.stopChaseBGM(0.1); prevEnemyState = 'INACTIVE'; sonar.reset(); player.reset(map.startPosition);
+  enemy.despawn(); audio.stopIntroBGM(0.1); audio.stopChaseBGM(0.1); prevEnemyState = 'INACTIVE'; sonar.reset(); player.reset(map.startPosition);
   ui.hideCapture(); emergencyLight.intensity = 0;
 }
 function startGame() {
@@ -145,13 +192,62 @@ function startGame() {
 // click/tap event (guardrail); Pointer Lock is NOT requested here — on PC it
 // is requested inside the click that ends the intro (last-page advance or
 // SKIP), which is still a user-gesture event. Touch devices never lock.
+
+// ---- Fullscreen API helpers (PC & Android browsers; graceful no-op on iOS Safari) ----
+function isFullscreen() {
+  return !!(document.fullscreenElement || document.webkitFullscreenElement);
+}
+function enterFullscreen() {
+  const el = document.documentElement;
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req) return;
+  try {
+    const p = req.call(el, { navigationUI: 'hide' });
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        if (input.touchMode && screen.orientation && screen.orientation.lock) {
+          screen.orientation.lock('landscape').catch(() => {});
+        }
+      }).catch(() => {});
+    }
+  } catch (e) {}
+}
+function exitFullscreen() {
+  const ex = document.exitFullscreen || document.webkitExitFullscreen;
+  if (!ex || !isFullscreen()) return;
+  try { const p = ex.call(document); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch (e) {}
+}
+function toggleFullscreen() {
+  if (isFullscreen()) exitFullscreen(); else enterFullscreen();
+}
+function syncFullscreenButtons() {
+  const active = isFullscreen();
+  const supported = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+  ['fs-btn-title', 'fs-btn-pause'].forEach((id) => {
+    const b = document.getElementById(id);
+    if (!b) return;
+    if (!supported) { b.style.display = 'none'; return; }
+    b.classList.toggle('is-fs', active);
+    b.textContent = active ? 'EXIT FULLSCREEN' : 'FULLSCREEN';
+  });
+}
+document.addEventListener('fullscreenchange', syncFullscreenButtons);
+document.addEventListener('webkitfullscreenchange', syncFullscreenButtons);
+document.addEventListener('contextmenu', (e) => {
+  if (state === 'playing' || state === 'intro') e.preventDefault();
+});
+
 function beginFromTitle() {
   audio.init(); audio.resume();
+  enterFullscreen();
+  audio.startIntroBGM();
+  audio.setIntroTension(0);
   state = 'intro'; introPage = 0; introFading = false;
   ui.showIntro(INTRO_PAGES[0]);
 }
 function finishIntro() {
   if (state !== 'intro') return;
+  audio.stopIntroBGM(0.6);
   ui.hideIntro();
   // Flush any sonar queued by the Space presses used to advance the pages.
   input.clear();
@@ -162,6 +258,8 @@ function advanceIntro() {
   if (state !== 'intro' || introFading) return;
   if (introPage >= INTRO_PAGES.length - 1) { finishIntro(); return; }
   introPage++; introFading = true;
+  audio.playIntroAdvance();
+  audio.setIntroTension(introPage / Math.max(1, INTRO_PAGES.length - 1));
   ui.setIntroText(INTRO_PAGES[introPage], () => { introFading = false; });
 }
 function pauseGame() {
@@ -175,15 +273,29 @@ function resumeGame() {
 function fmtTime() { const m = Math.floor(elapsed / 60), s = Math.floor(elapsed % 60); return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`; }
 function startCapture() {
   if (debug.invincible) return;
-  state = 'capturing'; captureTimer = 0; captureAudioCut = false; audio.stopChaseBGM(0.15); audio.playCapture(); ui.showCapture();
+  state = 'capturing'; captureTimer = 0; captureAudioCut = false; audio.stopChaseBGM(0.1); audio.playJumpscare(); ui.showCapture(); ui.startJumpscare();
   document.exitPointerLock && document.exitPointerLock();
 }
 function finishCapture() {
   audio.cutAll(); ui.showResult({ time: fmtTime(), power: powerCount, sonarCount }, false); state = 'dead'; ui.setCapturePhase(0);
 }
+function fmtSec(sec) { const m = Math.floor(sec / 60), s = Math.floor(sec % 60); return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`; }
 function clearGame() {
   state = 'clear'; audio.stopChaseBGM(0.5); audio.playClear(); document.exitPointerLock && document.exitPointerLock();
-  ui.showResult({ time: fmtTime(), power: powerCount, sonarCount }, true);
+  let rank = 'RANK B // ESCAPED';
+  if (elapsed < 180 && sonarCount <= 12) rank = 'RANK S // NIGHT WATCHER';
+  else if (elapsed < 270) rank = 'RANK A // SURVIVOR';
+  let bestText = '';
+  try {
+    const prev = Number(localStorage.getItem(BEST_KEY));
+    if (!prev || elapsed < prev) {
+      localStorage.setItem(BEST_KEY, String(Math.floor(elapsed)));
+      bestText = `BEST TIME ${fmtSec(elapsed)}  ★ NEW RECORD`;
+    } else {
+      bestText = `BEST TIME ${fmtSec(prev)}`;
+    }
+  } catch (e) {}
+  ui.showResult({ time: fmtTime(), power: powerCount, sonarCount, rank, bestText }, true);
 }
 
 input.onLockChange = (locked) => {
@@ -201,6 +313,11 @@ input.onLockFailure = () => {
 };
 
 document.getElementById('start-btn').addEventListener('click', beginFromTitle);
+const fsTitleBtn = document.getElementById('fs-btn-title');
+if (fsTitleBtn) fsTitleBtn.addEventListener('click', toggleFullscreen);
+const fsPauseBtn = document.getElementById('fs-btn-pause');
+if (fsPauseBtn) fsPauseBtn.addEventListener('click', toggleFullscreen);
+syncFullscreenButtons();
 document.getElementById('intro-screen').addEventListener('click', advanceIntro);
 document.getElementById('intro-skip').addEventListener('click', (e) => { e.stopPropagation(); finishIntro(); });
 document.getElementById('resume-btn').addEventListener('click', resumeGame);
@@ -253,24 +370,25 @@ function loop() {
   const rawDt = Math.min(clock.getDelta(), 0.05);
   if (state === 'capturing') {
     captureTimer += rawDt;
-    // timeline 1.4s
-    if (captureTimer < 0.55) {
+    // timeline 1.5s: 0.00-0.65s full jumpscare + violent camera snap -> 0.65-1.05s static + audio cut -> 1.05-1.50s SIGNAL LOST
+    if (captureTimer < 0.65) {
       ui.setCapturePhase(0);
-      // force camera toward enemy at 0.15s+
-      if (captureTimer > 0.15 && enemy.active) {
+      if (enemy.active) {
         const targetYaw = Math.atan2(-(enemy.position.x - player.position.x), -(enemy.position.z - player.position.z));
-        player.yaw += (targetYaw - player.yaw) * 0.25;
-        camera.position.copy(player.eyePos); camera.rotation.order = 'YXZ'; camera.rotation.y = player.yaw; camera.rotation.x = THREE.MathUtils.lerp(camera.rotation.x, -0.1, 0.2);
-        camera.position.x += (Math.random() - 0.5) * 0.08; camera.position.y += (Math.random() - 0.5) * 0.08;
-        playerLight.color.setHex(0xff2222); playerLight.intensity = 8;
+        player.yaw += (targetYaw - player.yaw) * 0.35;
+        camera.position.copy(player.eyePos); camera.rotation.order = 'YXZ'; camera.rotation.y = player.yaw; camera.rotation.x = THREE.MathUtils.lerp(camera.rotation.x, 0.05, 0.25);
+        camera.position.x += (Math.random() - 0.5) * 0.14; camera.position.y += (Math.random() - 0.5) * 0.14;
+        playerLight.color.setHex(0xff1a1a); playerLight.intensity = Math.floor(captureTimer * 25) % 2 === 0 ? 12 : 4;
       }
-    } else if (captureTimer < 0.95) {
+    } else if (captureTimer < 1.05) {
+      ui.stopJumpscare();
       ui.setCapturePhase(1);
-      // Spec: at 0.55s (start of the full-static phase) cut ALL audio, not at 1.0s.
       if (!captureAudioCut) { captureAudioCut = true; audio.cutAll(); }
+    } else {
+      ui.stopJumpscare();
+      ui.setCapturePhase(2);
     }
-    else { ui.setCapturePhase(2); if (captureTimer >= 1.0) audio.cutAll(); }
-    if (captureTimer >= 1.4) { playerLight.color.setHex(0xaaffee); playerLight.intensity = 2; finishCapture(); }
+    if (captureTimer >= 1.5) { ui.stopJumpscare(); playerLight.color.setHex(0xaaffee); playerLight.intensity = 2; finishCapture(); }
     renderer.render(scene, camera); return;
   }
   if (state !== 'playing') { renderer.render(scene, camera); return; }
@@ -279,8 +397,26 @@ function loop() {
   playerLight.position.copy(player.eyePos);
   audio.setListener(player.eyePos, player.yaw);
   // sonar input
+  if (miniScareCooldown > 0) miniScareCooldown -= dt;
   if (input.consumeSonar()) {
-    if (sonar.trigger(player.eyePos)) { sonarCount++; player.fireLaser(); const prox = enemy.active ? threatLevel() : 0; audio.playSonar(powerCount >= 2 && enemy.active && enemy.distanceTo(player.position) < 12 ? 1 : prox); if (enemy.active) enemy.hearNoise(player.position, powerCount, false); }
+    if (sonar.trigger(player.eyePos)) {
+      sonarCount++; player.fireLaser();
+      const prox = enemy.active ? threatLevel() : 0;
+      audio.playSonar(powerCount >= 2 && enemy.active && enemy.distanceTo(player.position) < 12 ? 1 : prox);
+      if (enemy.active) {
+        // Close-range sonar reveal mini-jumpscare if enemy is right in front of the player
+        const dist = enemy.distanceTo(player.position);
+        if (dist < 8.5 && miniScareCooldown <= 0 && miniScareCount < 2) {
+          const look = new THREE.Vector3(); camera.getWorldDirection(look);
+          const toE = enemy.position.clone().sub(player.position).setY(0).normalize();
+          if (look.setY(0).normalize().dot(toE) > 0.35) {
+            miniScareCooldown = 25; miniScareCount++;
+            setTimeout(() => { if (state === 'playing') { audio.playMiniScare(); ui.triggerMiniScare(210); } }, Math.min(280, dist * 35));
+          }
+        }
+        enemy.hearNoise(player.position, powerCount, false);
+      }
+    }
     else audio.playClick();
   } else input.consumeSonar;
   sonar.update(dt); player.setLED(sonar.ready); ui.setSonarReady(sonar.ready);
@@ -318,13 +454,68 @@ function loop() {
     if (es !== prevEnemyState) {
       const wasHot = prevEnemyState === 'CHASE' || prevEnemyState === 'FRENZY';
       const isHot = es === 'CHASE' || es === 'FRENZY';
-      if (isHot && !wasHot) { audio.playSting(); audio.startChaseBGM(); }
+      if (es === 'ALERT') { audio.playEnemyAlert(); sonar.triggerEnemyWave(enemy.position); }
+      if (isHot && !wasHot) { audio.playSting(); audio.startChaseBGM(); sonar.triggerEnemyWave(enemy.position); }
       else if (!isHot && es !== 'SEARCH' && es !== 'ALERT') audio.stopChaseBGM(2);
       prevEnemyState = es;
     }
     if (es === 'CHASE' || es === 'FRENZY') audio.updateChaseBGM(dt, es === 'FRENZY' ? Math.max(0.85, threatLevel()) : 0.45 + threatLevel() * 0.5);
     else if (es === 'SEARCH') audio.updateChaseBGM(dt, 0.22);
     if (!player.isHiding && !debug.invincible && enemy.distanceTo(player.position) < 2.2) { startCapture(); }
+  }
+  // Periodic red reverse-sonar pulse from monster during chase/frenzy
+  if (enemy.active && (enemy.state === 'CHASE' || enemy.state === 'FRENZY')) {
+    enemyPulseTimer -= dt;
+    if (enemyPulseTimer <= 0) {
+      sonar.triggerEnemyWave(enemy.position);
+      enemyPulseTimer = 2.6;
+    }
+  }
+  // High-Rack Watchers (creepy multi-eyed figures peering down from top shelves)
+  {
+    const camDir = new THREE.Vector3(); camera.getWorldDirection(camDir);
+    map.updateWatchers(dt, player.eyePos, camDir, powerCount, (wPos) => {
+      audio.playWatcherRetreat(wPos);
+      sonar.triggerEnemyWave(wPos);
+      ui.showPAToast('……上……から……見ている……', 2200);
+    });
+  }
+  // Physiological ambient horror events (Phase 1+)
+  if (powerCount >= 1) {
+    if (!chimePlayed) {
+      chimeTimer -= dt;
+      if (chimeTimer <= 0) {
+        chimePlayed = true;
+        audio.playDistortedChime();
+        ui.showPAToast('「……まもなく……閉店……いたし……ま……す……」', 3800);
+      }
+    }
+    if (!crashPlayed && powerCount >= 1) {
+      crashTimer -= dt;
+      if (crashTimer <= 0) {
+        crashPlayed = true;
+        const angle = Math.random() * Math.PI * 2;
+        const cPos = { x: player.position.x + Math.cos(angle) * 16, y: 1.5, z: player.position.z + Math.sin(angle) * 16 };
+        audio.playDistantCrash(cPos);
+      }
+    }
+    whisperTimer -= dt;
+    if (whisperTimer <= 0) {
+      const dist = enemy.active ? enemy.distanceTo(player.position) : 99;
+      if (player.isHiding || dist < 15 || powerCount >= 2) {
+        audio.playEarWhisper();
+      }
+      whisperTimer = (powerCount >= 2 ? 16 : 24) + Math.random() * 14;
+    }
+  }
+  // Hiding close-call relief exhale
+  if (enemy.active) {
+    const ed = enemy.distanceTo(player.position);
+    if (player.isHiding && ed < 5.2) hidingCloseCall = true;
+    else if (hidingCloseCall && ed > 8.5) {
+      hidingCloseCall = false;
+      audio.playReliefExhale();
+    }
   }
   // phase 3 emergency light flashing 2s period
   if (powerCount >= 3) { emergencyTimer += dt; const phase = (emergencyTimer % 2) / 2; emergencyLight.intensity = phase < 0.5 ? 18 : 0; emergencyLight.position.set(player.position.x, 7.5, player.position.z); }
