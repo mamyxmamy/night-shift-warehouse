@@ -30,10 +30,9 @@ const sonar = new SonarSystem();
 const map = new WarehouseMap(scene, sonar);
 const player = new Player(camera, scene, map.startPosition);
 scene.add(camera);
-// faint player light
-const playerLight = new THREE.PointLight(0xaaffee, 0.18, 3.5); playerLight.distance = 3.5; scene.add(playerLight);
-// spec intensity expressed also as distance-limited light; three r160+ uses physical units-ish, scale up a bit for visibility
-playerLight.intensity = 2.0;
+// faint player light (dim flashlight feel: near field only, horror darkness kept beyond)
+const playerLight = new THREE.PointLight(0xaaffee, 10, 7); playerLight.distance = 7; scene.add(playerLight);
+playerLight.intensity = 10;
 const emergencyLight = new THREE.PointLight(0xff2222, 0, 30); emergencyLight.position.set(0, 7.5, 0); scene.add(emergencyLight);
 const flashLight = new THREE.PointLight(0xffffff, 0, 40); flashLight.position.set(0, 7.5, 0); scene.add(flashLight);
 
@@ -419,7 +418,7 @@ function loop() {
       ui.stopJumpscare();
       ui.setCapturePhase(2);
     }
-    if (captureTimer >= 1.5) { ui.stopJumpscare(); playerLight.color.setHex(0xaaffee); playerLight.intensity = 2; finishCapture(); }
+    if (captureTimer >= 1.5) { ui.stopJumpscare(); playerLight.color.setHex(0xaaffee); playerLight.intensity = 10; finishCapture(); }
     renderer.render(scene, camera); return;
   }
   if (state !== 'playing') { renderer.render(scene, camera); return; }

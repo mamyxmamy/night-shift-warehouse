@@ -263,10 +263,10 @@ export class WarehouseMap {
     const hGeo = new THREE.SphereGeometry(0.22, 10, 8);
     const hm = new THREE.Mesh(hGeo, mat); hm.scale.set(0.85, 1.35, 0.95); headPivot.add(hm);
     const hl = this.sonar.makeEdges(hGeo, SONAR.colorEnemy, 0.012); hl.scale.copy(hm.scale).multiplyScalar(1.003); headPivot.add(hl);
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xdd1118 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xdd1118, fog: false });
     const eyeOffsets = [[-0.07, 0.05, 0.19], [0.06, 0.04, 0.19], [-0.03, 0.11, 0.18], [0.09, 0.10, 0.17], [0.01, -0.02, 0.20]];
     for (const [ex, ey, ez] of eyeOffsets) {
-      const e = new THREE.Mesh(new THREE.SphereGeometry(0.016, 5, 5), eyeMat);
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.03, 5, 5), eyeMat);
       e.position.set(ex, ey, ez); headPivot.add(e);
     }
     this.group.add(root);

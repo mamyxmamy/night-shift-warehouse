@@ -1,4 +1,4 @@
-const CACHE_NAME = 'night-shift-warehouse-v2.1';
+const CACHE_NAME = 'night-shift-warehouse-v2.2';
 const CORE_ASSETS = [
   './',
   './index.html',

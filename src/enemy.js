@@ -192,8 +192,8 @@ export class CartEnemy {
     this.headPivot.add(facePlane);
 
     // Two tiny dark-piercing red eyes (visible down dark aisles even without sonar!)
-    this.eyeMat = new THREE.MeshBasicMaterial({ color: 0xaa0c0c });
-    const eyeGeo = new THREE.SphereGeometry(0.022, 6, 6);
+    this.eyeMat = new THREE.MeshBasicMaterial({ color: 0xaa0c0c, fog: false });
+    const eyeGeo = new THREE.SphereGeometry(0.034, 6, 6);
     const leftEye = new THREE.Mesh(eyeGeo, this.eyeMat);
     leftEye.position.set(-0.068, 0.47, -0.252);
     const rightEye = new THREE.Mesh(eyeGeo, this.eyeMat);
@@ -361,8 +361,8 @@ export class CrawlerEnemy {
     this.headPivot.add(hLines);
 
     // Pale milky-white dead eyes (distinct from CartEnemy's red eyes!)
-    const whiteEyeMat = new THREE.MeshBasicMaterial({ color: 0xd8ebe4 });
-    const eGeo = new THREE.SphereGeometry(0.024, 6, 6);
+    const whiteEyeMat = new THREE.MeshBasicMaterial({ color: 0xd8ebe4, fog: false });
+    const eGeo = new THREE.SphereGeometry(0.036, 6, 6);
     const eL = new THREE.Mesh(eGeo, whiteEyeMat); eL.position.set(-0.065, -0.03, -0.175);
     const eR = new THREE.Mesh(eGeo, whiteEyeMat); eR.position.set(0.065, -0.03, -0.175);
     this.headPivot.add(eL, eR);
@@ -495,10 +495,10 @@ export class GiantEnemy {
     this.headPivot.add(hLines);
 
     // 5 uneven glowing red eyes peering down from high above
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff1620 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff1620, fog: false });
     const eyes = [[-0.14, 0.48, -0.36], [0.14, 0.46, -0.36], [-0.05, 0.58, -0.34], [0.18, 0.56, -0.32], [0.02, 0.36, -0.37]];
     for (const [ex, ey, ez] of eyes) {
-      const e = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), eyeMat);
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), eyeMat);
       e.position.set(ex, ey, ez); this.headPivot.add(e);
     }
     this.group.traverse(o => { o.frustumCulled = false; });
