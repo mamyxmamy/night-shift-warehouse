@@ -30,7 +30,7 @@ void main(){
   float head = smoothstep(uRadius, uRadius - 0.35, d);
   float fade = clamp(1.0 - uRadius / uMaxRadius, 0.15, 1.0);
   float arrival = d / uSpeed;
-  float persist = (uAge > arrival) ? clamp(1.0 - (uAge - arrival) / uPersist, 0.0, 1.0) : 0.0;
+  float persist = (uAge > arrival) ? pow(clamp(1.0 - (uAge - arrival) / uPersist, 0.0, 1.0), 0.55) : 0.0;
   float a = (d <= uRadius && uRadius > 0.0) ? max(tail, persist) * head * fade : 0.0;
 
   // Tactile wall-touch micro-ripple (1.8m radius)
