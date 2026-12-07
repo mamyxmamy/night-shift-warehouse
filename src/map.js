@@ -133,7 +133,9 @@ export class WarehouseMap {
       const { x, z } = gridToWorld(a.col, a.row);
       const signGeo = new THREE.BoxGeometry(2.2, 0.72, 0.08);
       const tex = makeAisleSignTexture(a.label);
-      const signMat = new THREE.MeshLambertMaterial({ map: tex });
+      const signMat = a.label.startsWith('EXIT')
+        ? new THREE.MeshBasicMaterial({ map: tex, fog: false })
+        : new THREE.MeshLambertMaterial({ map: tex });
       const sign = new THREE.Mesh(signGeo, signMat);
       sign.position.set(x, 6.2, z);
       this.group.add(sign);
@@ -190,10 +192,10 @@ export class WarehouseMap {
         this.group.add(outLight);
         this.exitOutLight = outLight;
 
-        const signGeo = new THREE.BoxGeometry(1.2, 0.35, 0.1);
-        const sign = new THREE.Mesh(signGeo, new THREE.MeshBasicMaterial({ color: 0x00aa44 }));
+        const signGeo = new THREE.BoxGeometry(1.7, 0.5, 0.1);
+        const sign = new THREE.Mesh(signGeo, new THREE.MeshBasicMaterial({ color: 0x00dd55, fog: false }));
         sign.position.set(x, 3.9, z + CELL_SIZE / 2 - 0.4); this.group.add(sign);
-        const pl = new THREE.PointLight(0x00ff55, 2.8, 8); pl.position.set(x, 3.6, z); this.group.add(pl); this.exitLight = pl;
+        const pl = new THREE.PointLight(0x00ff55, 7, 14); pl.position.set(x, 3.6, z); this.group.add(pl); this.exitLight = pl;
       }
       if (ch === 'B' && chosenKeys.has(c + ',' + r)) this.buildBreaker(c, r, x, z);
       if (ch === 'H') this.buildHidingRack(x, z);
